@@ -19,6 +19,13 @@ Commands.lua
 
 Items\ItemLevel.lua
 
+Data\Data.lua
+Data\Items.lua
+Data\Npcs.lua
+Data\Quests.lua
+Data\Places.lua
+Data\L10n_ptBR.lua
+
 UI\Widgets.lua
 UI\Skin.lua
 UI\TextWindow.lua
@@ -29,6 +36,7 @@ Gear\GearPlan.lua
 Gear\GearOwnership.lua
 Gear\Sources\SourceJournal.lua
 Gear\Sources\SourceQuestie.lua
+Gear\Sources\SourceBuiltin.lua
 Gear\Sources\SourceLearned.lua
 Gear\QuestChain.lua
 Gear\ItemSources.lua

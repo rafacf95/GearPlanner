@@ -6,6 +6,8 @@
 --      "LV 58-60 · lugar"; embaixo uma linha por boss no estilo da lista
 --      do diário — retrato redondo com o nível num círculo, nome e RARE;
 --      trash com o ícone de trash e os mobs. Clicar abre o diário ali;
+--    - bosses da base embutida: o mesmo cartão com um ícone genérico, sem
+--      nível e sem clique (não há página do diário);
 --    - o resto em texto: quests (com a chain), vendedores, drops, o que
 --      foi aprendido jogando e a nota do jogador.
 --  Sem interface própria de dados: recebe o pai e devolve a altura usada.
@@ -19,6 +21,7 @@ ns.GearSourceView = View
 
 local ROW_HEIGHT, PORTRAIT, BADGE = 46, 40, 20
 local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+local BOSS_ICON = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
 local GAP = 6
 
 local headers, rows, used = {}, {}, { headers = 0, rows = 0 }
@@ -52,7 +55,9 @@ local function OnRowEnter(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:AddLine(row.data and row.data.name or "", 1, 1, 1)
     if row.data and row.data.mobs then GameTooltip:AddLine(row.data.mobs, 0.8, 0.8, 0.8, true) end
-    GameTooltip:AddLine(L["Click to open it in the Dungeon Journal."], 0.6, 0.85, 1)
+    if not (row.data and row.data.builtin) then
+        GameTooltip:AddLine(L["Click to open it in the Dungeon Journal."], 0.6, 0.85, 1)
+    end
     GameTooltip:Show()
 end
 
@@ -85,7 +90,7 @@ local function Row(parent, index)
     row.rare:SetPoint("RIGHT", -8, 0)
     row.rare:SetTextColor(1, 0.82, 0)
     row:SetScript("OnClick", function(self)
-        if self.data then ns.GearSourceJournal:Open(self.place, self.data.index) end
+        if self.data and not self.data.builtin then ns.GearSourceJournal:Open(self.place, self.data.index) end
     end)
     row:SetScript("OnEnter", OnRowEnter)
     row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -97,7 +102,9 @@ local function FillRow(row, place, data)
     row.place, row.data = place, data
     row.name:SetText(data.name or "")
     row.rare:SetText(data.rare or "")
-    if not ns.GearSourceJournal:SetPortrait(row.portrait, place, data.ref) then
+    if data.builtin then
+        row.portrait:SetTexture(BOSS_ICON)
+    elseif not ns.GearSourceJournal:SetPortrait(row.portrait, place, data.ref) then
         row.portrait:SetTexture(data.kind == "trash" and "Interface\\Icons\\INV_Misc_Bone_01" or "Interface\\Icons\\INV_Misc_QuestionMark")
     end
     if data.level then

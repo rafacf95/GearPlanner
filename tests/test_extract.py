@@ -94,7 +94,7 @@ def make_questie(folder):
     entity("Npc", npcs)
     quests = {
         9: ({1: "Quest Nine", 6: 0}, {}),
-        10: ({1: "Quest Ten", 6: 178, 7: 2}, {3: [[4], []], 13: [9]}),
+        10: ({1: "Quest Ten", 6: 178, 7: 2}, {2: [[2], []], 3: [[4], []], 13: [9]}),
         11: ({1: "Quest Eleven"}, {}),
     }
     entity("Quest", quests)
@@ -154,7 +154,8 @@ def make_eglink(repo):
     put("1.60.1.100", "creature_details.enUS.json", {"creatures": {
         "3": {"name": "Forever Mob", "classification": 1}, "8": {"name": "Big Boss", "classification": 1}}})
     put("1.60.1.100", "object_details.enUS.json", {"objects": {"500": {"name": "Old Chest"}}})
-    put("1.60.1.100", "npcs.json", {"npcs": {"6": {"name": "Forever Giver", "takes": {"12": {}}}}})
+    put("1.60.1.100", "npcs.json", {"npcs": {"6": {"name": "Forever Giver", "takes": {"12": {}}},
+                                            "7": {"name": "Forever Starter", "offers": {"12": {}}}}})
     # Versão mais nova: o título novo vence
     put("1.60.1.200", "quests.enUS.json", {"quests": {
         "11": {"title": "Quest Eleven", "rewards": {"items": [{"itemId": 999, "count": 1}]}}}})
@@ -220,11 +221,11 @@ def run(verbose=False):
         check("vendedor não é boss", npcs[2][3] == 0)
         # quests: chain, quem recebe, máscaras, título mais novo e cadeia pelo nextQuestId
         q10 = tuple(quests[10].values())
-        check("quest do Questie com chain", q10 == ("Quest Ten", 4, 178, 2, 9), q10)
+        check("quest do Questie com chain e quem inicia", q10 == ("Quest Ten", 4, 178, 2, 9, 2), q10)
         check("ancestral da chain incluído", quests[9][1] == "Quest Nine")
-        check("quest do EG: quem recebe e raças (todas = 0)", tuple(quests[12].values()) == ("Forever Quest", 6, 0, 0, 0),
+        check("quest do EG: quem recebe e raças (todas = 0)", tuple(quests[12].values()) == ("Forever Quest", 6, 0, 0, 0, 7),
               tuple(quests[12].values()))
-        check("NPC que recebe entra na tabela", npcs[4] is not None and npcs[6] is not None)
+        check("NPCs que recebem e iniciam entram na tabela", all(npcs[n] is not None for n in (4, 6, 7)))
         check("objeto com nome do EG", D["objects"][500] == "Old Chest")
         check("dungeons por constante", D["zones"][2057] == "Scholomance" and D["zones"][1581] == "The Deadmines")
         # traduções: valor em pedaços e só no cliente ptBR

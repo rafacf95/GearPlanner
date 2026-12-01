@@ -87,6 +87,8 @@ ns.RegisterLocale("ptBR", {
     ["World drop (%d creatures)"] = "Drop do mundo (%d criaturas)",
     ["Vendor: %s"] = "Vendedor: %s",
     ["Container: %s"] = "Baú/objeto: %s",
+    ["Crafted (%s): %s"] = "Fabricado (%s): %s",
+    ["Crafted: %s"] = "Fabricado: %s",
     ["Looted from %s"] = "Saqueado de %s",
     [" (dungeon)"] = " (dungeon)",
     ["Chain complete (%d steps)"] = "Chain completa (%d passos)",

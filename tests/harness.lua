@@ -1617,6 +1617,18 @@ end)
 -- ----- Planejador: de onde vem cada item -----
 local Sources = ns.GearItemSources
 
+-- Base embutida: os testes de origem usam uma base vazia (os IDs de teste podem existir na real);
+-- os testes da base trocam por uma falsa ou pela real e voltam para a vazia.
+local RealData = ns.GearData
+local EmptyData = { items = {}, npcs = {}, quests = {}, objects = {}, recipes = {}, zones = {}, l10n = {} }
+local function UseData(data)
+    ns.GearData = data
+    ns.GearSourceBuiltin:Reset()
+    ns.GearQuestChain:Reset()
+    Sources:Reset()
+end
+UseData(EmptyData)
+
 --- Addons de dados falsos: ForeverDungeonJournal e Questie.
 local function FakeDataAddons()
     set("ForeverDungeonJournal_NS", { DB = {
@@ -1896,6 +1908,113 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     GearWindow:Hide()
     ns.GearSourceJournal:Reset()
     Sources:Reset()
+end)
+
+--- Base embutida falsa (mesmo formato de Data/*.lua).
+local function FakeBuiltin()
+    UseData({
+        items = {
+            [1001] = "d1853:12.5,v500",
+            [1003] = "d10486,d10408~e",
+            [1005] = "q7000",
+            [1006] = "w9",
+            [1007] = "o70~e",
+            [1011] = "q6000~q",
+            [1012] = "r2000",
+            [2000] = "d1853~q,v500",
+        },
+        npcs = {
+            [1853] = { "Darkmaster Gandling", 2057, 1 },
+            [10486] = { "Risen Warrior", 2057, 0 },
+            [10408] = { "Rockwing Gargoyle", 2017, 0 },
+            [500] = { "Quartermaster Zigris", 2017, 0 },
+            [9000] = { "Thrall", 0, 0 },
+            [9001] = { "Rexxar", 0, 0 },
+        },
+        quests = {
+            [6000] = { "Final Step", 9000, 0, 0, 5999, 9001 },
+            [5999] = { "First Step", 0, 0, 0, 0, 9001 },
+            [7000] = { "Alliance Only", 0, 77, 0, 0, 0 },
+        },
+        objects = { [70] = "Old Chest" },
+        recipes = { [2000] = { 4, "Plans: Short Sword" } },
+        zones = { [2057] = "Scholomance" },
+        l10n = { npcs = { [1853] = "Mestre Gandling" } },
+    })
+end
+
+test("gear: origem pela base embutida, sem addons de dados", function()
+    FakeDataAddons() -- C_Map, raça e os addons falsos...
+    set("ForeverDungeonJournal_NS", nil) -- ...mas sem os addons
+    set("QuestieLoader", nil)
+    set("GetItemSubClassInfo", function(class, sub) if class == 9 and sub == 4 then return "Blacksmithing" end end)
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function() return false end })
+    ns.GearSourceJournal:Reset()
+    FakeBuiltin()
+    local gandling = string.format(L["%s — %s"], "Scholomance", "Mestre Gandling (12.5%)")
+    local zigris = string.format(L["Vendor: %s"], "Quartermaster Zigris") .. " (Stratholme)"
+    eq(Joined(1001), gandling .. " | " .. zigris, "boss na dungeon com chance e nome traduzido, vendedor com zona")
+    eq(Joined(1003), string.format(L["Drop: %s"], "Risen Warrior") .. " (Scholomance) | "
+        .. string.format(L["Drop: %s"], "Rockwing Gargoyle") .. " (Stratholme)", "drop comum agrupado por zona")
+    eq(Joined(1005), "", "quest de outra faccao oculta")
+    eq(Joined(1006), string.format(L["World drop (%d creatures)"], 9), "drop do mundo")
+    eq(Joined(1007), string.format(L["Container: %s"], "Old Chest"), "objeto")
+    eq(Joined(1011), string.format(L["Quest: %s"], "Final Step") .. " (Thrall) |    "
+        .. string.format(L["Chain: %d of %d done — next: %s"], 0, 2, "First Step") .. " (Rexxar)", "quest e chain pela base")
+    eq(Joined(1012), string.format(L["Crafted (%s): %s"], "Blacksmithing", "Plans: Short Sword") .. " — "
+        .. gandling:gsub(" %(12%.5%%%)", "") .. "; " .. zigris, "crafting com a origem da receita")
+    -- Cartao de boss sem retrato do diario, sem nivel e sem clique
+    local detail = Sources:Detail(1001)
+    eq(#detail.dungeons, 1, "uma dungeon")
+    eq(detail.dungeons[1].place, "Scholomance", "dungeon da base")
+    local row = detail.dungeons[1].rows[1]
+    check(row and row.builtin and row.name == "Mestre Gandling (12.5%)", "linha do boss da base")
+    local parent = CreateFrame("Frame", nil, UIParent)
+    ns.GearSourceView:Render(parent, 220, "Helm of Testing", detail)
+    local card = ns.GearSourceView:Rows()[1]
+    eq(card.portrait:GetTexture(), "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", "icone generico")
+    eq(card.level:GetText(), "", "sem nivel")
+    H.script(card, "OnClick") -- nao abre nada nem da erro
+    H.script(card, "OnEnter")
+    check(not table.concat(S(GameTooltip).lines, "\n"):find(L["Click to open it in the Dungeon Journal."], 1, true),
+        "sem a dica de abrir o diario")
+    -- Opcao desligada
+    ns.Config:Set("gear.sourceBuiltin", false)
+    eq(Joined(1001), "", "base desligada")
+    eq(#Sources:Lines(1011), 0, "sem quest nem chain pela base")
+    ns.Config:Set("gear.sourceBuiltin", true)
+    UseData(EmptyData)
+end)
+
+test("gear: base embutida com os addons: diario e Questie primeiro, sem repetir", function()
+    FakeDataAddons()
+    FakeBuiltin()
+    local text = Joined(1001)
+    local _, count = text:gsub("Gandling", "")
+    eq(count, 1, "Gandling uma vez so (o diario cobre o boss da base)")
+    has(text, string.format(L["%s — %s"], "Scholomance", "Darkmaster Gandling"), "o do diario")
+    has(text, string.format(L["Vendor: %s"], "Quartermaster Zigris"), "o vendedor que so a base tem")
+    eq(#Sources:Detail(1001).dungeons[1].rows, 1, "um cartao (o do diario)")
+    -- Questie instalado: a base pula o que e so do Questie (~q) e mantem o resto
+    eq(Joined(1011), "", "quest so do Questie fica com o Questie")
+    eq(Joined(1007), string.format(L["Vendor: %s"], "Quartermaster Zigris") .. " (Stratholme) | "
+        .. string.format(L["Container: %s"], "Old Chest"), "vendedor do Questie e o objeto que so o EG tem")
+    UseData(EmptyData)
+    ns.GearSourceJournal:Reset()
+end)
+
+test("gear: base embutida real (Data/) carrega e responde", function()
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    set("C_Map", nil)
+    ns.GearSourceJournal:Reset()
+    UseData(RealData)
+    check(type(RealData) == "table" and type(RealData.version) == "string", "cabecalho da base")
+    has(Joined(5191), string.format(L["%s — %s"], "The Deadmines", "Edwin VanCleef"), "Cruel Barb: boss das Minas Mortas")
+    has(Joined(12640), "Plans: Lionheart Helm", "Lionheart Helm: feito pela receita")
+    check(#ns.GearSourceView:Rows() >= 0 and Sources:Detail(5191).dungeons[1] ~= nil, "cartao do boss real")
+    UseData(EmptyData)
 end)
 
 -- ----- Planejador: atributos e exportar/importar -----

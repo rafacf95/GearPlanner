@@ -1,8 +1,8 @@
 -- ============================================================
 --  ItemSources.lua
 --  De onde vem um item: junta as fontes (Strategy), na ordem de
---  confiança: ForeverDungeonJournal, Questie, o que foi aprendido
---  jogando. Cada uma liga/desliga por opção (gear.source*).
+--  confiança: ForeverDungeonJournal, Questie, a base embutida (Data/) e o
+--  que foi aprendido jogando. Cada uma liga/desliga por opção (gear.source*).
 --  Regras ao juntar:
 --  - quests de outra facção/classe ficam de fora;
 --  - bosses da mesma página viram uma linha ("Dungeon — A, B, C");
@@ -25,6 +25,7 @@ local DONE_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
 local PROVIDERS = {
     { option = "gear.sourceJournal", source = ns.GearSourceJournal },
     { option = "gear.sourceQuestie", source = ns.GearSourceQuestie },
+    { option = "gear.sourceBuiltin", source = ns.GearSourceBuiltin },
     { option = "gear.sourceLearned", source = ns.GearSourceLearned },
 }
 
@@ -68,19 +69,24 @@ local function Merge(list)
     end
     for _, entry in ipairs(list) do
         if entry.kind == "boss" then
-            local group = bosses[entry.place]
-            if not group then
-                group = { kind = "boss", place = entry.place, who = {}, rows = {} }
-                bosses[entry.place] = group
-                out[#out + 1] = group
-            end
-            if entry.who and not Covered(entry.npcIDs and entry.npcIDs[1], entry.who) then
-                table.insert(group.who, entry.who)
-                if entry.bossRef then
-                    table.insert(group.rows, { name = entry.who, index = entry.bossIndex, ref = entry.bossRef })
+            local npcID = entry.npcIDs and entry.npcIDs[1]
+            -- Boss já coberto por outra fonte: nem cria a dungeon (senão sobra uma linha só com o lugar)
+            if not (entry.who and Covered(npcID, entry.who)) then
+                local group = bosses[entry.place]
+                if not group then
+                    group = { kind = "boss", place = entry.place, who = {}, rows = {} }
+                    bosses[entry.place] = group
+                    out[#out + 1] = group
+                end
+                if entry.who then
+                    table.insert(group.who, entry.who)
+                    if entry.bossRef or entry.builtin then
+                        table.insert(group.rows, { name = entry.who, index = entry.bossIndex, ref = entry.bossRef,
+                            builtin = entry.builtin })
+                    end
                 end
             end
-            Cover(entry.npcIDs and entry.npcIDs[1], entry.who)
+            Cover(npcID, entry.who)
         elseif entry.kind == "trash" then
             out[#out + 1] = entry
             for mob in tostring(entry.mobs or ""):gmatch("[^/]+") do Cover(nil, mob:match("^%s*(.-)%s*$")) end
@@ -120,7 +126,17 @@ function Sources:Lookup(id)
             local ok, list = pcall(provider.source.Lookup, provider.source, id)
             if ok and type(list) == "table" then
                 for _, entry in ipairs(list) do
-                    if Allowed(entry) then all[#all + 1] = entry end
+                    if Allowed(entry) then
+                        -- Crafting: a origem da receita passa pelas mesmas regras
+                        if entry.kind == "craft" then
+                            local from = {}
+                            for _, sub in ipairs(entry.from or {}) do
+                                if Allowed(sub) then from[#from + 1] = sub end
+                            end
+                            entry.from = Merge(from)
+                        end
+                        all[#all + 1] = entry
+                    end
                 end
             end
         end
@@ -164,6 +180,21 @@ local FORMAT = {
     object = function(e) return string.format(L["Container: %s"], e.who) end,
     looted = function(e) return With(string.format(L["Looted from %s"], e.who), e.place) end,
 }
+
+--- Crafting: "Feito (Ferraria): Plans: X — origem da receita; outra origem".
+FORMAT.craft = function(e)
+    local name = e.recipeName or ("#" .. tostring(e.recipeID))
+    local text = e.profession and string.format(L["Crafted (%s): %s"], e.profession, name)
+        or string.format(L["Crafted: %s"], name)
+    local parts = {}
+    for _, from in ipairs(e.from or {}) do
+        local format = FORMAT[from.kind]
+        local ok, line = pcall(format or tostring, from)
+        if ok and type(line) == "string" and from.kind ~= "craft" then parts[#parts + 1] = line end
+    end
+    if #parts > 0 then text = text .. " — " .. table.concat(parts, "; ") end
+    return text
+end
 
 local function StepName(step)
     return (step.name or ("#" .. tostring(step.id))) .. (step.needsDungeon and L[" (dungeon)"] or "")
@@ -219,8 +250,9 @@ function Sources:Lines(id, opts)
 end
 
 --- Origem para a coluna da direita do planejador:
----   dungeons = { { place, level, location, rows = { { kind, name, index, ref, level, rare, mobs } } } }
----              (bosses e trash do ForeverDungeonJournal, viram cartões clicáveis);
+---   dungeons = { { place, level, location, rows = { { kind, name, index, ref, level, rare, mobs, builtin } } } }
+---              (bosses e trash do ForeverDungeonJournal, viram cartões clicáveis; bosses da
+---              base embutida viram cartões sem retrato, com builtin = true);
 ---   lines    = o resto em texto (quests com a chain inteira, vendedores, drops, aprendido).
 function Sources:Detail(id)
     local journal = ns.GearSourceJournal
@@ -239,8 +271,13 @@ function Sources:Detail(id)
         if entry.kind == "boss" and entry.rows and #entry.rows > 0 then
             local group = Dungeon(entry.place)
             for _, row in ipairs(entry.rows) do
-                group.rows[#group.rows + 1] = { kind = "boss", name = row.name, index = row.index, ref = row.ref,
-                    level = journal:BossLevel(entry.place, row.ref), rare = journal:RareLabel(row.ref) }
+                if row.builtin then
+                    -- Boss da base embutida: sem retrato, nível nem página no diário
+                    group.rows[#group.rows + 1] = { kind = "boss", name = row.name, builtin = true }
+                else
+                    group.rows[#group.rows + 1] = { kind = "boss", name = row.name, index = row.index, ref = row.ref,
+                        level = journal:BossLevel(entry.place, row.ref), rare = journal:RareLabel(row.ref) }
+                end
             end
         elseif entry.kind == "trash" and entry.bossIndex then
             local group = Dungeon(entry.place)

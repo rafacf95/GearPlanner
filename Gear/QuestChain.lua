@@ -8,6 +8,8 @@
 --     NS.QUEST_DONE_BY[id] = quests que contam como feita.
 --  2. Questie (quando o diário não tem a quest): volta por
 --     preQuestSingle / preQuestGroup até o início.
+--  3. Base embutida (Data/Quests.lua): mesmo caminho para trás, pelo
+--     passo anterior guardado pelo extrator.
 --  Concluída = IsQuestFlaggedCompleted(id) ou uma das equivalentes.
 --  A parte fixa (passos) fica em cache; "feito" é calculado na hora.
 -- ============================================================
@@ -94,6 +96,10 @@ function Chain:Steps(questID, questName)
         local steps
         if ns.Config:Get("gear.sourceJournal") then steps = FromJournal(questID, questName) end
         if not steps and ns.Config:Get("gear.sourceQuestie") then steps = FromQuestie(questID, questName) end
+        if not steps and ns.Config:Get("gear.sourceBuiltin") then
+            local ok, list = pcall(ns.GearSourceBuiltin.ChainSteps, ns.GearSourceBuiltin, questID, questName)
+            steps = ok and list or nil
+        end
         cache[questID] = steps or false
     end
     return cache[questID] or nil

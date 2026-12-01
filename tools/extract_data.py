@@ -45,7 +45,7 @@ RECIPE_PREFIX = re.compile(r"^(?:Plans|Pattern|Schematic|Formula|Recipe|Manual|D
 # Campos do QuestieDB (src/meta/*Meta.lua)
 ITEM = dict(name=1, npcDrops=2, objectDrops=3, questRewards=6, cls=12, subClass=13, vendors=14)
 NPC = dict(name=1, rank=6, zoneID=9)
-QUEST = dict(name=1, finishedBy=3, races=6, classes=7, preGroup=12, preSingle=13, nextInChain=22)
+QUEST = dict(name=1, startedBy=2, finishedBy=3, races=6, classes=7, preGroup=12, preSingle=13, nextInChain=22)
 OBJECT = dict(name=1)
 
 
@@ -284,7 +284,7 @@ class EGLink:
         self.item_vendors = defaultdict(set)
         self.encounters = {}
         self.quests = {}
-        self.turnin = {}
+        self.turnin, self.starter = {}, {}
         self.npc_names, self.npc_class, self.npc_instance = {}, {}, {}
         self.object_names = {}
         for build in builds:
@@ -372,6 +372,8 @@ class EGLink:
                 self.npc_names.setdefault(nid, npc["name"])
             for qid in npc.get("takes", {}) or {}:
                 self.turnin.setdefault(int(qid), nid)
+            for qid in npc.get("offers", {}) or {}:
+                self.starter.setdefault(int(qid), nid)
 
     def chance(self, item, npc):
         """Chance de drop em % (None com poucas janelas de saque)."""
@@ -550,20 +552,24 @@ class Builder:
             eg_quest = self.eg.quests.get(qid) or {}
             name = eg_quest.get("title") or (self.qdb.field("Quest", qid, QUEST["name"]) if in_q else None) \
                 or ""
-            turnin = 0
+            turnin, starter = 0, 0
             if in_q:
                 finished = self.qdb.field("Quest", qid, QUEST["finishedBy"])
                 if isinstance(finished, list) and finished and _ids(finished[0]):
                     turnin = _ids(finished[0])[0]
+                started = self.qdb.field("Quest", qid, QUEST["startedBy"])
+                if isinstance(started, list) and started and _ids(started[0]):
+                    starter = _ids(started[0])[0]
             turnin = turnin or self.eg.turnin.get(qid, 0)
+            starter = starter or self.eg.starter.get(qid, 0)
             races = (self.qdb.field("Quest", qid, QUEST["races"]) if in_q else None)
             if not isinstance(races, int):
                 races = _race_mask(eg_quest.get("raceMask"))
             classes = self.qdb.field("Quest", qid, QUEST["classes"]) if in_q else 0
             prev = self.prev(qid, prev_q, prev_e)
-            self.quest_rows[qid] = (name, turnin, races or 0, classes if isinstance(classes, int) else 0, prev)
-            if turnin:
-                self.npc_ids.add(turnin)
+            self.quest_rows[qid] = (name, turnin, races or 0, classes if isinstance(classes, int) else 0, prev,
+                                    starter)
+            self.npc_ids.update(n for n in (turnin, starter) if n)
             if prev and prev not in self.quest_rows and len(self.quest_rows) < 50000:
                 pending.append(prev)
         # Corta ciclos de chain (a quest não pode ser o próprio ancestral)
@@ -574,7 +580,7 @@ class Builder:
                     break
                 if cur in seen:
                     row = self.quest_rows[qid]
-                    self.quest_rows[qid] = row[:4] + (0,)
+                    self.quest_rows[qid] = row[:4] + (0,) + row[5:]
                     break
                 seen.add(cur)
                 cur = self.quest_rows[cur][4]
@@ -694,10 +700,11 @@ def emit(out_dir, builder, qdb, eg):
 
     lines = ["D.quests = {"]
     for qid in sorted(builder.quest_rows):
-        name, turnin, races, classes, prev = builder.quest_rows[qid]
-        lines.append("[%d]={%s,%d,%d,%d,%d}," % (qid, lua_str(name), turnin, races, classes, prev))
+        name, turnin, races, classes, prev, starter = builder.quest_rows[qid]
+        lines.append("[%d]={%s,%d,%d,%d,%d,%d}," % (qid, lua_str(name), turnin, races, classes, prev, starter))
     lines.append("}\n")
-    put("Quests.lua", "[questID] = { nome, NPC que recebe, raças (máscara), classes (máscara), passo anterior }",
+    put("Quests.lua", "[questID] = { nome, NPC que recebe, raças (máscara), classes (máscara), passo anterior,\n"
+        "--  NPC que inicia }",
         "\n".join(lines))
 
     lines = ["D.objects = {"]
