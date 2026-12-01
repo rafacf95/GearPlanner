@@ -286,6 +286,8 @@ class EGLink:
         self.item_encounters = defaultdict(set)
         self.item_vendors = defaultdict(set)
         self.item_containers = defaultdict(set)   # item -> caixas (itens) que o continham ao abrir
+        self.trainer_spells = defaultdict(set)    # feitiço -> treinadores que o ensinam
+        self.trainer_rank = {}                    # feitiço -> nível da profissão exigido
         self.encounters = {}
         self.quests = {}
         self.turnin, self.starter = {}, {}
@@ -296,6 +298,7 @@ class EGLink:
             self._loot(self._load(build, "loot.json"))
             self._vendors(self._load(build, "vendors.json"))
             self._npcs(self._load(build, "npcs.json"))
+            self._trainers(self._load(build, "trainers.json"))
             data = self._load(build, "encounters.json")
             for eid, enc in (data or {}).get("encounters", {}).items():
                 self.encounters[int(eid)] = enc
@@ -377,6 +380,19 @@ class EGLink:
                 if entry.get("itemId"):
                     self.item_vendors[entry["itemId"]].add(nid)
 
+    def _trainers(self, data):
+        """Feitiço ensinado -> treinadores (encantamentos de treinador)."""
+        for nid, trainer in (data or {}).get("trainers", {}).items():
+            nid = int(nid)
+            if trainer.get("name"):
+                self.npc_names.setdefault(nid, trainer["name"])
+            for spell, service in (trainer.get("services") or {}).items():
+                if str(spell).isdigit():
+                    self.trainer_spells[int(spell)].add(nid)
+                    rank = (service or {}).get("skillRank")
+                    if isinstance(rank, int) and rank > 0:
+                        self.trainer_rank[int(spell)] = rank
+
     def _npcs(self, data):
         for nid, npc in (data or {}).get("npcs", {}).items():
             nid = int(nid)
@@ -437,7 +453,9 @@ def _race_mask(hexmask):
 
 
 class Builder:
-    def __init__(self, qdb, eg):
+    def __init__(self, qdb, eg, wago=None):
+        self.wago = wago
+        self.enchants, self.enchant_options, self.enchant_items = {}, [], {}
         self.qdb, self.eg = qdb, eg
         self.items = {}       # id -> [tokens]
         self.recipes = {}     # id -> (profissão, nome)
@@ -463,7 +481,8 @@ class Builder:
         for enc in eg.item_encounters.get(iid, ()):
             e_npcs.update(eg.boss_npcs(enc))
         npcs = q_npcs | e_npcs
-        if len(npcs) == 1 and iid not in self.recipes and iid not in self.containers:
+        if len(npcs) == 1 and iid not in self.recipes and iid not in self.containers \
+                and iid not in self.enchant_items:
             self.sole_drops[next(iter(npcs))] += 1
         if len(npcs) > MAX_NPCS:
             tokens.append("w%d%s" % (len(npcs), _tag(bool(q_npcs), bool(e_npcs))))
@@ -555,8 +574,32 @@ class Builder:
             tokens = self.sources(rid)
             if tokens:
                 self.items[rid] = tokens
+        self._enchants()
         self._quests()
         return self
+
+    def _enchants(self):
+        """Encantamentos (tools/enchants.py): receitas e itens que aplicam ganham as próprias origens."""
+        if not self.wago:
+            return
+        import enchants
+
+        def item_name(iid):
+            name = self.qdb.field("Item", iid, ITEM["name"]) if self.qdb.exists("Item", iid) else None
+            return name or self.eg.item_names.get(iid)
+
+        self.enchants, self.enchant_options, self.enchant_items = enchants.build(self.wago, self.eg, item_name)
+        for iid in sorted(self.enchant_items):
+            tokens = self.sources(iid)
+            if tokens:
+                self.items[iid] = tokens
+        for option in self.enchant_options:
+            sources = option[4]
+            for source in sources:
+                if source[0] == "t":
+                    self.npc_ids.add(int(source[1:]))
+                elif source[0] == "q":
+                    self.quest_ids.add(int(source[1:]))
 
     # --- quests e chains -------------------------------------------------------
 
@@ -736,7 +779,8 @@ def emit(out_dir, builder, qdb, eg):
 
     meta = ("ns.GearData = {{\n    version = {v},\n    questie = {q},\n    eglink = {e},\n"
             "    items = {{}}, npcs = {{}}, quests = {{}}, objects = {{}}, recipes = {{}}, zones = {{}},\n"
-            "    containers = {{}}, names = {{}}, levels = {{}}, l10n = {{}},\n}}\n").format(
+            "    containers = {{}}, names = {{}}, levels = {{}}, enchants = {{}}, enchantOptions = {{}},\n"
+            "    enchantItems = {{}}, l10n = {{}},\n}}\n").format(
         v=lua_str("%s / %s" % (qdb.version or "?", eg.builds[-1])), q=lua_str(qdb.version or "?"),
         e=lua_str(eg.builds[-1]))
     text = HEADER.format(file="Data/Data.lua", what="Cabeçalho da base embutida (versões das fontes).", **head)
@@ -800,12 +844,35 @@ def emit(out_dir, builder, qdb, eg):
     put("Names.lua", "Pesquisa pelo nome: [itemID] = nome em inglês (equipáveis do Questie + itens que só o EG\n"
         "--  conhece) e [itemID] = nível do item.", "\n".join(lines))
 
+    lines = ["D.enchants = {"]
+    for eid in sorted(builder.enchants):
+        text, _, stats = builder.enchants[eid]
+        packed = ",".join("%s=%d" % (key, stats[key]) for key in sorted(stats))
+        lines.append("[%d]={%s,%s}," % (eid, lua_str(text), lua_str(packed)))
+    lines.append("}\n")
+    lines.append("D.enchantOptions = {")
+    for spell, eid, slots, label, sources, cls, inv, sub in builder.enchant_options:
+        lines.append("{%d,%d,%s,%s,%s,%d,%d,%d}," % (spell, eid, lua_str(",".join(str(s) for s in slots)),
+                                                       lua_str(label), lua_str(",".join(sources)), cls, inv, sub))
+    lines.append("}\n")
+    lines.append("D.enchantItems = {")
+    for iid in sorted(builder.enchant_items):
+        lines.append("[%d]=%s," % (iid, lua_str(builder.enchant_items[iid])))
+    lines.append("}\n")
+    put("Enchants.lua", "Encantamentos (tabelas do cliente do Forever via wago.tools): [encantamento] = { efeito,\n"
+        "--  \"CHAVE=valor,...\" }; opções = { feitiço, encantamento, \"espaços\", nome, \"origens\", classe do item,\n"
+        "--  máscara de inventário, máscara de subclasse } (origens: p<profissão>[:<nível>], t<treinador>,\n"
+        "--  f<receita>, u<item que aplica>, q<quest>); itens = nome.",
+        "\n".join(lines))
+
     ptbr = dict(npcs=qdb.names("Npc", "ptBR"), quests=qdb.names("Quest", "ptBR"),
                 objects=qdb.names("Object", "ptBR"), items=qdb.names("Item", "ptBR"))
     lines = ["D.l10n = {"]
-    ptbr["containers"] = ptbr["items"]
+    ptbr["containers"] = ptbr["enchantItems"] = ptbr["items"]
+    ptbr["enchants"] = {eid: e[1] for eid, e in builder.enchants.items() if e[1]}
     for key, ids in (("npcs", npcs), ("quests", builder.quest_rows), ("objects", objects),
-                     ("items", builder.search_names), ("containers", builder.containers)):
+                     ("items", builder.search_names), ("containers", builder.containers),
+                     ("enchants", builder.enchants), ("enchantItems", builder.enchant_items)):
         lines.append("%s = {" % key)
         for i in sorted(ids):
             name = ptbr[key].get(i)
@@ -813,8 +880,8 @@ def emit(out_dir, builder, qdb, eg):
                 lines.append("[%d]=%s," % (i, lua_str(name)))
         lines.append("},")
     lines.append("}\n")
-    put("L10n_ptBR.lua", "Nomes em português (do QuestieDB): NPCs, quests, objetos e itens (pesquisa).\n"
-        "--  Só carrega no cliente ptBR.",
+    put("L10n_ptBR.lua", "Nomes em português (QuestieDB; efeito dos encantamentos do wago.tools): NPCs, quests,\n"
+        "--  objetos, itens (pesquisa), caixas, encantamentos e itens de encantamento. Só no cliente ptBR.",
         "\n".join(lines), prefix="if GetLocale() ~= \"ptBR\" then return end\n\n")
     return files, npcs, objects
 
@@ -828,10 +895,17 @@ def main(argv=None):
         "GEARPLANNER_QUESTIEDB", r"E:\World of Warcraft\_forever_\Interface\AddOns\QuestieDB"))
     parser.add_argument("--eglink", default=os.path.join(here, ".cache", "eg-link-output-wowf"))
     parser.add_argument("--out", default=os.path.join(os.path.dirname(here), "Data"))
+    parser.add_argument("--wago", default=os.path.join(here, ".cache", "wago"),
+                        help="cache das tabelas do cliente (wago.tools); baixa o que faltar")
+    parser.add_argument("--wago-build", default=None, help="versão do cliente (padrão: a do EG Link mais novo)")
+    parser.add_argument("--offline", action="store_true", help="não baixa tabelas (usa só o cache)")
     args = parser.parse_args(argv)
     qdb = QuestieDB(args.questie)
     eg = EGLink(args.eglink)
-    builder = Builder(qdb, eg).build()
+    sys.path.insert(0, here)
+    import enchants
+    wago = enchants.Wago(args.wago, args.wago_build or eg.builds[-1], download=not args.offline)
+    builder = Builder(qdb, eg, wago).build()
     files, npcs, objects = emit(args.out, builder, qdb, eg)
     counts = defaultdict(int)
     for tokens in builder.items.values():
@@ -844,6 +918,14 @@ def main(argv=None):
         len(builder.search_names)))
     print("origens: drop %d, drop do mundo %d, objeto %d, vendedor %d, quest %d, receita %d" % (
         counts["d"], counts["w"], counts["o"], counts["v"], counts["q"], counts["r"]))
+    per_slot = defaultdict(int)
+    for option in builder.enchant_options:
+        slots = option[2]
+        for slot in slots:
+            per_slot[slot] += 1
+    print("encantamentos: %d efeitos, %d opções, %d itens (receitas/aplicam) | por espaço: %s" % (
+        len(builder.enchants), len(builder.enchant_options), len(builder.enchant_items),
+        ", ".join("%d=%d" % (s, per_slot[s]) for s in sorted(per_slot))))
     print("arquivos: %s | %.0f KB" % (", ".join(files), total / 1024.0))
     return 0
 

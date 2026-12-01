@@ -2,7 +2,8 @@
 --  GearSearchPopup.lua
 --  Janela pequena com os resultados da pesquisa pelo nome (GearSearch),
 --  ao lado do planejador, na altura da caixa de ID/link. Cada linha:
---  ícone, nome na cor da qualidade e o nível do item. ROWS linhas por vez;
+--  ícone, nome na cor da qualidade e o nível do item (ou, para os
+--  encantamentos: result.color, result.right e result.tooltip próprios). ROWS linhas por vez;
 --  a roda do mouse e as setas rolam. Clique (ou Enter na caixa) escolhe;
 --  passar o mouse mostra a tooltip do item.
 --  A qualidade só existe com o item no cache: para as linhas visíveis sem
@@ -35,14 +36,17 @@ local function Redraw()
         if result then
             row.icon:SetTexture(result.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
             row.name:SetText(result.name or ("#" .. result.id))
-            local quality = Quality(result.id)
-            if quality then
+            -- Cor própria (encantamentos) ou a da qualidade do item (pedida ao servidor se faltar)
+            local quality = not result.color and Quality(result.id)
+            if result.color then
+                row.name:SetTextColor(result.color[1], result.color[2], result.color[3])
+            elseif quality then
                 row.name:SetTextColor(ns.ItemLevel:QualityColor(quality))
             else
                 row.name:SetTextColor(1, 1, 1)
                 ns.GearItems:Request(result.id)
             end
-            row.level:SetText(result.level and tostring(result.level) or "")
+            row.level:SetText(result.right or (result.level and tostring(result.level)) or "")
             if index == cursor then row.selected:Show() else row.selected:Hide() end
             row:Show()
         else
@@ -72,7 +76,9 @@ local function OnRowEnter(row)
     local result = results[row.index]
     if not (result and GameTooltip) then return end
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-    if type(GameTooltip.SetItemByID) == "function" then
+    if result.tooltip then
+        pcall(result.tooltip, GameTooltip)
+    elseif type(GameTooltip.SetItemByID) == "function" then
         pcall(GameTooltip.SetItemByID, GameTooltip, result.id)
     else
         pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. result.id)

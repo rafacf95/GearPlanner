@@ -35,6 +35,20 @@ local function OtherFaction(npc)
     return type(mine) == "string" and mine ~= faction
 end
 
+--- O NPC da base é amigo só da outra facção? (treinadores de encantamento, por exemplo)
+function Source:IsOtherFaction(npcID)
+    local D = ns.GearData
+    local npc = type(D) == "table" and type(D.npcs) == "table" and D.npcs[npcID]
+    return npc ~= nil and OtherFaction(npc)
+end
+
+--- Lugar do NPC (nome da área), para os cartões.
+function Source:NpcPlace(npcID)
+    local D = ns.GearData
+    local npc = type(D) == "table" and type(D.npcs) == "table" and D.npcs[npcID]
+    return npc and self:ZoneName(npc[2]) or nil
+end
+
 local function Data()
     local d = ns.GearData
     if type(d) == "table" and type(d.items) == "table" then return d end

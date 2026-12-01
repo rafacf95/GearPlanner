@@ -55,7 +55,7 @@ local function Build(area)
     scroll, content = ns.Skin.Scroll(panel, width)
     scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -TITLE_HEIGHT)
     scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -SCROLLBAR, 0)
-    footer = ns.Skin.Text(content, L["Item stats only: no enchants or set bonuses. In brackets: difference to what you have equipped."], "GameFontDisableSmall")
+    footer = ns.Skin.Text(content, L["Item stats and enchants (no set bonuses). In brackets: difference to what you have equipped."], "GameFontDisableSmall")
     footer:SetJustifyH("LEFT")
     panel:Hide()
 end
