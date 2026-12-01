@@ -578,6 +578,10 @@ class Builder:
         self._quests()
         return self
 
+    def _item_exists(self, iid):
+        """O item existe no Forever: o QuestieDB o conhece ou o EG sabe de onde vem."""
+        return self.qdb.exists("Item", iid) or bool(self.sources(iid))
+
     def _enchants(self):
         """Encantamentos (tools/enchants.py): receitas e itens que aplicam ganham as próprias origens."""
         if not self.wago:
@@ -588,7 +592,8 @@ class Builder:
             name = self.qdb.field("Item", iid, ITEM["name"]) if self.qdb.exists("Item", iid) else None
             return name or self.eg.item_names.get(iid)
 
-        self.enchants, self.enchant_options, self.enchant_items = enchants.build(self.wago, self.eg, item_name)
+        self.enchants, self.enchant_options, self.enchant_items = enchants.build(
+            self.wago, self.eg, item_name, item_known=self._item_exists)
         for iid in sorted(self.enchant_items):
             tokens = self.sources(iid)
             if tokens:

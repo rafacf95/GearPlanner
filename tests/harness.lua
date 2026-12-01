@@ -2752,7 +2752,8 @@ test("gear: encantamentos nos espacos pequenos (lista, filtro, escolher, origem,
     local E = ns.GearEnchants
     E:Reset()
     -- Dados
-    check(E:HasSlot(8) and E:HasSlot(2) and not E:HasSlot(11) and not E:HasSlot(6), "pes e pescoco sim; anel e cintura nao")
+    check(E:HasSlot(8) and E:HasSlot(2) and E:HasSlot(3) and not E:HasSlot(11) and not E:HasSlot(6),
+        "pes, pescoco e ombros sim; anel e cintura nao")
     local options = E:Options(8)
     eq(#options, 3, "tres opcoes nos pes")
     eq(options[1].enchant .. "," .. options[2].enchant .. "," .. options[3].enchant, "1887,8481,929", "ordem pelo efeito")
@@ -2763,9 +2764,12 @@ test("gear: encantamentos nos espacos pequenos (lista, filtro, escolher, origem,
     -- Tela: espacos pequenos do lado de dentro, so nos 9 espacos
     GearWindow:Show()
     local parts = GearWindow:Parts()
-    check(parts.enchantButtons[1] and parts.enchantButtons[8] and not parts.enchantButtons[11]
-        and not parts.enchantButtons[3], "cabeca e pes sim; anel e ombros nao")
-    local point, relative, relativePoint = parts.enchantButtons[1]:GetPoint(1)
+    local point, relative, relativePoint
+    check(parts.enchantButtons[1] and parts.enchantButtons[8] and parts.enchantButtons[3]
+        and not parts.enchantButtons[11] and not parts.enchantButtons[6], "cabeca, ombros e pes sim; anel e cintura nao")
+    point, relative, relativePoint = parts.enchantButtons[3]:GetPoint(1)
+    check(point == "LEFT" and relativePoint == "RIGHT" and relative == parts.buttons[3], "ombros: a direita do espaco")
+    point, relative, relativePoint = parts.enchantButtons[1]:GetPoint(1)
     check(point == "LEFT" and relativePoint == "RIGHT" and relative == parts.buttons[1], "coluna esquerda: a direita do espaco")
     point, relative, relativePoint = parts.enchantButtons[8]:GetPoint(1)
     check(point == "RIGHT" and relativePoint == "LEFT" and relative == parts.buttons[8], "coluna direita: a esquerda do espaco")

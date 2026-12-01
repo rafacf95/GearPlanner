@@ -34,7 +34,7 @@ USER_AGENT = "GearPlanner-extractor"
 
 # Tipo de inventário (bit da máscara) -> espaço do planejador (14 escudo e 23 item de mão secundária -> 17).
 # Sem cintura (6): pedido do usuário (os "Tinker" de Engenharia ficam de fora).
-INV_TO_SLOT = {1: 1, 2: 2, 16: 15, 5: 5, 20: 5, 9: 9, 10: 10, 7: 7, 8: 8, 14: 17, 23: 17}
+INV_TO_SLOT = {1: 1, 2: 2, 3: 3, 16: 15, 5: 5, 20: 5, 9: 9, 10: 10, 7: 7, 8: 8, 14: 17, 23: 17}
 MAIN_HAND, OFF_HAND, RANGED = 16, 17, 18
 # Subclasses de arma (classe 2): corpo a corpo de uma mão, de duas mãos e de longo alcance
 WEAPON_ONE_HAND = {0, 4, 7, 13, 15}          # machado, maça, espada, punho, adaga
@@ -87,6 +87,7 @@ AURA_SIMPLE = {99: "ITEM_MOD_ATTACK_POWER_SHORT", 124: "ITEM_MOD_RANGED_ATTACK_P
                274: "ITEM_MOD_BLOCK_VALUE_SHORT"}
 AURA_STAT, AURA_SKILL, AURA_RESIST, AURA_DAMAGE, AURA_HEALING = 29, 30, 22, 13, 135
 AURA_POWER_REGEN, AURA_HEALING_ALT = 85, 115
+AURA_RESIST_ALT = 674   # armadura fixa por máscara de escola (ex.: Fortitude of the Scourge, Devotion Aura)
 SKILL_DEFENSE = 95
 
 
@@ -144,7 +145,7 @@ def _aura_stats(effects):
                     _add(stats, key, value)
             else:
                 _add(stats, STAT.get(misc), value)
-        elif aura == AURA_RESIST:
+        elif aura in (AURA_RESIST, AURA_RESIST_ALT):
             for school in range(SCHOOLS):
                 if misc & (1 << school):
                     _add(stats, "RESISTANCE%d_NAME" % school, value)
@@ -193,8 +194,10 @@ def _text(name, values):
                   name or "").strip()
 
 
-def build(wago, eg, item_name, trainer_limit=6):
-    """Monta enchants, options e items (ver o topo). item_name(id) -> nome enUS de um item (ou None)."""
+def build(wago, eg, item_name, trainer_limit=6, item_known=None):
+    """Monta enchants, options e items (ver o topo). item_name(id) -> nome enUS de um item (ou None);
+    item_known(id) -> o item existe no Forever (QuestieDB/EG). Desconhecido, o item que aplica não entra:
+    a tabela do cliente traz itens que não existem no Forever (runas do Season of Discovery etc.)."""
     effects_by_spell = defaultdict(list)
     enchant_by_spell = {}
     for e in wago.rows("SpellEffect"):
@@ -264,7 +267,7 @@ def build(wago, eg, item_name, trainer_limit=6):
         if spell not in profession:
             for item in sorted(use_items.get(spell, ())):
                 name = item_name(item) or ""
-                if not name.startswith("QA"):
+                if not name.startswith("QA") and (item_known is None or item_known(item)):
                     sources.append("u%d" % item)
                     items[item] = name
         sources += ["q%d" % q for q in sorted(quests.get(spell, ()))]

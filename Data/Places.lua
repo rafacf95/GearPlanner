@@ -2,7 +2,7 @@
 --  Data/Places.lua (GERADO por tools/extract_data.py; não editar à mão)
 --  Objetos, receitas ({ subclasse = profissão, nome }), caixas ([item] = nome) e dungeons
 --  ([área] = nome).
---  Fontes: QuestieDB 1.1.7 (01902c6c35cc), GPLv3;
+--  Fontes: QuestieDB 1.1.8 (04f6d2784a11), GPLv3;
 --  EG Link Forever (1.60.1.70205..1.60.1.71139), CC BY 4.0: Data from Efficient Games
 --  (https://efficient.games), licensed under CC BY 4.0. Dados alterados:
 --  selecionados, juntados entre versões e resumidos.
@@ -1476,7 +1476,12 @@ D.zones = {
 [16074]="Karazhan Crypts",
 [16236]="Scarlet Enclave",
 [16544]="City of Dalaran",
+[16550]="The Drowned City",
+[16554]="Blackmaw Hold",
 [16611]="Ruins of Lordaeron",
+[16620]="Alcaz Prison",
+[16667]="The Shaper's Terrace",
 [16732]="Excavation Site: Wetlands",
+[16842]="Krol'dok Stronghold",
 [16919]="The Hall of Thanes",
 }
