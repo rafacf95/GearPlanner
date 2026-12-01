@@ -48,7 +48,8 @@ piece comes from: dungeon boss, trash, quest chain, vendor, craft or container.
 ### Stats and sharing
 - Total stats of the plan (items and enchants) and the **difference to what you have equipped**.
 - **Export** a plan as a short code (items and enchants) and **import** it on another character or
-  share it; import also accepts a plain list of item IDs or links.
+  share it; import also accepts a **Wowhead gear planner** link (or its `[gear-planner=...]` code),
+  with items and enchants, and a plain list of item IDs or links.
 - Learns while you play: looted items, quest rewards and the recipes of your professions become
   sources for every character on your account.
 
@@ -157,7 +158,7 @@ cada peça: boss de dungeon, trash, chain de quests, vendedor, profissão ou cai
 - **Encantamentos**: espaço pequeno ao lado de cabeça, pescoço, capa, peito, pulsos, mãos, pernas,
   pés e armas; só aparecem os que servem para o item planejado; mostra de onde vem cada um.
 - **Atributos** do plano (itens e encantamentos) comparados com o que você usa; **exportar e
-  importar** planos por código.
+  importar** planos por código, por link do gear planner do Wowhead ou por lista de itens.
 - **Addons opcionais**: ForeverDungeonJournal (retratos dos bosses, dungeons do Forever, chains do
   Tier 0.5) e Questie (dados sempre atualizados).
 

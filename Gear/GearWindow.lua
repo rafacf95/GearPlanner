@@ -472,17 +472,21 @@ end
 
 --- Cria um plano novo a partir de um código ou de uma lista de IDs/links.
 function Window:ImportText(text)
-    local added, skipped, name = ns.GearPlanCode:Import(text)
+    local added, skipped, name, missingEnchants = ns.GearPlanCode:Import(text)
     if not added then
-        SetStatus(L["Paste a plan code or a list of item IDs or links."], true)
+        SetStatus(L["Paste a plan code, a Wowhead gear planner link or a list of item IDs or links."], true)
         return nil
     end
-    SetStatus(string.format(L["Plan \"%s\" created: %d item(s) added, %d skipped."], name, added, skipped), skipped > 0)
+    local message = string.format(L["Plan \"%s\" created: %d item(s) added, %d skipped."], name, added, skipped)
+    if missingEnchants and missingEnchants > 0 then
+        message = message .. " " .. string.format(L["%d enchant(s) not found."], missingEnchants)
+    end
+    SetStatus(message, skipped > 0 or (missingEnchants or 0) > 0)
     return added
 end
 
 function Window:ImportPlan()
-    AskText(IMPORT_POPUP, L["Paste a plan code, or item IDs or links separated by spaces:"], "",
+    AskText(IMPORT_POPUP, L["Paste a plan code, a Wowhead gear planner link, or item IDs or links separated by spaces:"], "",
         function(text) Window:ImportText(text) end)
 end
 
