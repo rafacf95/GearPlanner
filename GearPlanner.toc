@@ -6,7 +6,7 @@
 ## X-License: Custom
 ## Version: @project-version@
 ## SavedVariables: GearPlannerDB
-## OptionalDeps: Questie, ForeverDungeonJournal, WowUtilities
+## OptionalDeps: Questie, ForeverDungeonJournal
 ## IconTexture: Interface\Icons\INV_Chest_Plate06
 
 Locales\Locales.lua
@@ -14,7 +14,6 @@ Locales\ptBR.lua
 
 Core.lua
 Config.lua
-Migration.lua
 Commands.lua
 
 Items\ItemLevel.lua
