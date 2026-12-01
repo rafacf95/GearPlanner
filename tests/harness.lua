@@ -2696,6 +2696,151 @@ test("gear: caixa do planejador abre os resultados ao lado; setas, Enter, clique
     ns.GearSearch:Reset()
 end)
 
+test("gear: encantamentos nos espacos pequenos (lista, filtro, escolher, origem, remover e GP1)", function()
+    ns.db.gearPlans = nil
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    ns.GearSourceJournal:Reset()
+    H.items[5100] = { name = "Test Boots", equipLoc = "INVTYPE_FEET", ilvl = 60, quality = 3, classID = 4, subClassID = 4 }
+    UseData({ items = { [16245] = "v500" }, quests = {}, objects = {}, recipes = {}, zones = {}, l10n = {},
+        npcs = { [500] = { "Quartermaster Zigris", 2017, 0 }, [3345] = { "Horde Trainer", 2057, 0, "H" },
+                 [3346] = { "Alliance Trainer", 2057, 0, "A" } },
+        enchants = { [1887] = { "Agility +7", "ITEM_MOD_AGILITY_SHORT=7" }, [929] = { "Stamina +7", "ITEM_MOD_STAMINA_SHORT=7" },
+                     [8481] = { "Stamina +2 and Armor +16", "ITEM_MOD_STAMINA_SHORT=2,RESISTANCE0_NAME=16" } },
+        enchantOptions = { { 20023, 1887, "8", "Enchant Boots - Greater Agility", "p333:295,t3345,t3346,f16245" },
+                           { 20020, 929, "8", "Enchant Boots - Greater Stamina", "p333" },
+                           { 2833, 8481, "5,7,8,10", "Heavy Armor Kit", "u4265" } },
+        enchantItems = { [16245] = "Formula: Enchant Boots - Greater Agility", [4265] = "Heavy Armor Kit" } })
+    local E = ns.GearEnchants
+    E:Reset()
+    -- Dados
+    check(E:HasSlot(8) and E:HasSlot(2) and not E:HasSlot(11) and not E:HasSlot(6), "pes e pescoco sim; anel e cintura nao")
+    local options = E:Options(8)
+    eq(#options, 3, "tres opcoes nos pes")
+    eq(options[1].enchant .. "," .. options[2].enchant .. "," .. options[3].enchant, "1887,8481,929", "ordem pelo efeito")
+    eq(#E:Find(8, "stam"), 2, "filtro pelo efeito")
+    eq(#E:Find(8, "greater agil"), 1, "filtro pelo nome, palavras em qualquer ordem")
+    eq(E:Stats(8481).RESISTANCE0_NAME, 16, "atributos do encantamento")
+    eq(E:SpellFor(8, 1887), 20023, "feitico pelo encantamento")
+    -- Tela: espacos pequenos do lado de dentro, so nos 9 espacos
+    GearWindow:Show()
+    local parts = GearWindow:Parts()
+    check(parts.enchantButtons[1] and parts.enchantButtons[8] and not parts.enchantButtons[11]
+        and not parts.enchantButtons[3], "cabeca e pes sim; anel e ombros nao")
+    local point, relative, relativePoint = parts.enchantButtons[1]:GetPoint(1)
+    check(point == "LEFT" and relativePoint == "RIGHT" and relative == parts.buttons[1], "coluna esquerda: a direita do espaco")
+    point, relative, relativePoint = parts.enchantButtons[8]:GetPoint(1)
+    check(point == "RIGHT" and relativePoint == "LEFT" and relative == parts.buttons[8], "coluna direita: a esquerda do espaco")
+    -- Sem item no espaco: aviso
+    local Popup = ns.GearSearchPopup
+    H.script(parts.enchantButtons[8], "OnClick", "LeftButton")
+    has(parts.status:GetText(), L["Put an item in this slot first."], "pede o item antes")
+    check(not Popup:IsShown(), "sem lista")
+    -- Com item: abre a lista com todas as opcoes do espaco
+    GearWindow:AddItem("5100")
+    H.script(parts.enchantButtons[8], "OnClick", "LeftButton")
+    check(Popup:IsShown(), "lista aberta")
+    eq(Popup:Parts().rows[1].name:GetText(), "Agility +7  |cff9d9d9dEnchant Boots - Greater Agility|r", "efeito e nome")
+    eq(Popup:Parts().footer:GetText(), string.format(L["%d result(s)"], 3), "as tres opcoes")
+    -- Digitar filtra; Enter escolhe
+    parts.input:SetText("stam")
+    H.script(parts.input, "OnTextChanged", true)
+    H.advance(0.25)
+    eq(Popup:Parts().footer:GetText(), string.format(L["%d result(s)"], 2), "filtrado")
+    H.script(parts.input, "OnEnterPressed")
+    eq(GearPlan:Get(8).enchant, 8481, "kit escolhido")
+    eq(GearPlan:Get(8).enchantSpell, 2833, "com o feitico")
+    H.advance(0.2)
+    local View = ns.GearSourceView
+    eq(View:ChainHeads()[1].title:GetText(), L["Item"], "origem: o item que aplica")
+    eq(View:Steps()[1].name:GetText(), "Heavy Armor Kit", "nome do kit")
+    -- Escolher pelo clique; origem: profissao, so o treinador da faccao, receita com a origem dela
+    H.script(parts.enchantButtons[8], "OnClick", "LeftButton") -- desmarca
+    H.script(parts.enchantButtons[8], "OnClick", "LeftButton") -- marca e abre a lista
+    H.script(Popup:Parts().rows[1], "OnClick")
+    eq(GearPlan:Get(8).enchant, 1887, "agilidade escolhida pelo clique")
+    H.advance(0.2)
+    local heads = View:ChainHeads()
+    eq(heads[1].title:GetText() .. "|" .. heads[2].title:GetText() .. "|" .. heads[3].title:GetText(),
+        L["Profession"] .. "|" .. L["Trainer"] .. "|" .. L["Formula"], "topicos da origem")
+    local cards = View:Steps()
+    eq(cards[1].name:GetText(), L["Enchanting"], "profissao")
+    eq(cards[1].giver:GetText(), string.format(L["Skill %d"], 295), "nivel")
+    eq(cards[2].name:GetText(), "Horde Trainer", "so o treinador da Horda")
+    eq(cards[3].name:GetText(), "Formula: Enchant Boots - Greater Agility", "receita")
+    has(cards[3].giver:GetText(), "Quartermaster Zigris", "de onde vem a receita")
+    -- Botao com o efeito na tooltip
+    H.script(parts.enchantButtons[8], "OnEnter")
+    has(table.concat(S(GameTooltip).lines, "\n"), "Agility +7", "efeito na tooltip")
+    -- Trocar o item mantem o encantamento; GP1 leva o encantamento
+    GearWindow:AddItem("5100")
+    eq(GearPlan:Get(8).enchant, 1887, "item trocado, encantamento mantido")
+    local code = ns.GearPlanCode:Export()
+    has(code, "8=5100+1887", "codigo com o encantamento")
+    ns.GearPlanCode:Import(code)
+    eq(GearPlan:Get(8).enchant, 1887, "importado com o encantamento")
+    eq(GearPlan:Get(8).enchantSpell, 20023, "e o feitico")
+    -- Atributos: o encantamento do plano e o do equipado (nº no link) entram na soma
+    eq(ns.GearStats:PlanTotals().ITEM_MOD_AGILITY_SHORT, 7, "agilidade do encantamento no plano")
+    ns.GearData.enchants[1888] = { "+5 Shadow Resistance", "RESISTANCE5_NAME=5" } -- o peito equipado tem o 1888
+    eq(ns.GearStats:EquippedTotals().RESISTANCE5_NAME, 5, "encantamento do equipado pelo link")
+    -- Botao direito remove
+    H.script(parts.enchantButtons[8], "OnClick", "RightButton")
+    eq(GearPlan:Get(8).enchant, nil, "removido")
+    eq(ns.GearStats:PlanTotals().ITEM_MOD_AGILITY_SHORT, nil, "fora da soma")
+    GearWindow:Hide()
+    H.items[5100] = nil
+    ns.db.gearPlans = nil
+    UseData(EmptyData)
+    E:Reset()
+end)
+
+test("gear: encantamentos de arma, escudo e longo alcance, so os que servem para o item", function()
+    local melee = 0
+    for _, bit in ipairs({ 0, 1, 4, 5, 6, 7, 8, 10, 13, 15 }) do melee = melee + 2 ^ bit end
+    UseData({ items = {}, npcs = {}, quests = {}, objects = {}, recipes = {}, zones = {}, l10n = {},
+        enchants = { [963] = { "Attack Power +9", "" }, [1900] = { "Crusader", "" }, [863] = { "Block +2%", "" },
+                     [664] = { "+7 Damage", "" } },
+        enchantOptions = { { 13937, 963, "16", "Enchant 2H Weapon - Greater Impact", "p333", 2, 0,
+                               2 ^ 1 + 2 ^ 5 + 2 ^ 6 + 2 ^ 8 + 2 ^ 10 },
+                           { 20034, 1900, "16,17", "Enchant Weapon - Crusader", "p333", 2, 0, melee },
+                           { 13689, 863, "17", "Enchant Shield - Lesser Block", "p333", 4, 0, 2 ^ 6 },
+                           { 12460, 664, "18", "Sniper Scope", "u10548", 2, 0, 2 ^ 2 + 2 ^ 3 + 2 ^ 18 } } })
+    local E = ns.GearEnchants
+    E:Reset()
+    local function Spells(slot, item)
+        local out = {}
+        for _, option in ipairs(E:Options(slot, item)) do out[#out + 1] = option.spell end
+        table.sort(out)
+        return table.concat(out, ",")
+    end
+    eq(Spells(16, 1010), "13937,20034", "arma de duas maos: 2H e Crusader")
+    eq(Spells(16, 1012), "20034", "espada de uma mao: so Crusader")
+    eq(Spells(17, 1011), "13689", "escudo: so o de escudo")
+    eq(Spells(17, 1012), "20034", "arma na mao secundaria: so o de arma")
+    eq(Spells(16), "13937,20034", "sem item: todos do espaco")
+    GearWindow:Show()
+    local parts = GearWindow:Parts()
+    -- Acima do boneco: a cena ocupa a area entre as colunas e pegaria o clique
+    local view = parts.scene or parts.model
+    if view then
+        view:SetFrameLevel(20)
+        GearWindow:Hide()
+        GearWindow:Show()
+        check(parts.enchantButtons[1]:GetFrameLevel() > 20, "espaco pequeno acima do boneco")
+    end
+    for _, slot in ipairs({ 16, 17, 18 }) do
+        local button = parts.enchantButtons[slot]
+        check(button ~= nil, "espaco pequeno da arma " .. slot)
+        local point, relative, relativePoint = button:GetPoint(1)
+        check(point == "BOTTOM" and relativePoint == "TOP" and relative == parts.buttons[slot], "em cima da arma " .. slot)
+    end
+    GearWindow:Hide()
+    UseData(EmptyData)
+    E:Reset()
+end)
+
 test("debug: /bis debug search testa nomes sem cache, varre a base e busca o texto", function()
     FakeBuiltin()
     local names = { [1001] = "Helm of Testing", [1003] = "Chestguard", [2000] = "Plans: Short Sword" }

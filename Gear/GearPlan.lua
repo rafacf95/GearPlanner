@@ -3,7 +3,8 @@
 --  Planos de equipamento, por personagem: vários planos com nome, cada
 --  um com um item por espaço. Guardados em ns.db.gearPlans[personagem]
 --  (fora das opções, para restaurar o padrão nunca apagar um plano).
---    { active = 1, plans = { { name = "BiS", items = { [slot] = { id, link, equipLoc } } } } }
+--    { active = 1, plans = { { name = "BiS", items = { [slot] = { id, link, equipLoc, note,
+--      enchant (nº do encantamento), enchantSpell (feitiço escolhido, para a origem) } } } } }
 --  Place() aplica a regra de encaixe (GearSlots) e a das duas mãos.
 --  Avisa as mudanças no Bus (GEAR_PLAN_CHANGED). Não conhece a janela.
 -- ============================================================
@@ -132,6 +133,16 @@ function Plan:SetNote(slotID, text)
     return true
 end
 
+--- Encantamento do espaço (nº do encantamento e o feitiço escolhido; nil apaga). Só em espaço com item.
+function Plan:SetEnchant(slotID, enchantID, spellID)
+    local entry = self:Get(slotID)
+    if not entry then return false end
+    entry.enchant = type(enchantID) == "number" and enchantID or nil
+    entry.enchantSpell = entry.enchant and type(spellID) == "number" and spellID or nil
+    Changed()
+    return true
+end
+
 --- Espaço para o item: o pedido (se couber) ou o primeiro livre entre os aceitos.
 --- Devolve slotID ou nil, motivo ("notEquipment" | "wrongSlot").
 function Plan:ChooseSlot(equipLoc, preferred)
@@ -156,7 +167,10 @@ function Plan:Place(item, preferred)
     if not plan or type(item) ~= "table" or type(item.id) ~= "number" then return nil, "notFound" end
     local slot, reason = self:ChooseSlot(item.equipLoc, preferred)
     if not slot then return nil, reason end
-    plan.items[slot] = { id = item.id, link = item.link, equipLoc = item.equipLoc }
+    -- Trocar o item do espaço mantém o encantamento escolhido
+    local old = plan.items[slot]
+    plan.items[slot] = { id = item.id, link = item.link, equipLoc = item.equipLoc,
+        enchant = old and old.enchant, enchantSpell = old and old.enchantSpell }
     if slot == Slots.MAIN_HAND and Slots:IsTwoHand(item.equipLoc) then
         plan.items[Slots.OFF_HAND] = nil
     elseif slot == Slots.OFF_HAND then

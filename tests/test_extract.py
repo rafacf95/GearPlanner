@@ -194,12 +194,16 @@ def make_wago(folder, build):
     table("SpellEffect", ["ID", "SpellID", "EffectIndex", "Effect", "EffectAura", "EffectBasePointsF",
                           "EffectMiscValue_0", "EffectMiscValue_1", "EffectTriggerSpell"],
           [(1, 500, 0, 53, 0, 0, 1887, 0, 0), (2, 13823, 0, 6, 29, 7, 1, 0, 0),
-           (3, 600, 0, 53, 0, 0, 8481, 0, 0), (4, 700, 0, 53, 0, 0, 1887, 0, 0)])
+           (3, 600, 0, 53, 0, 0, 8481, 0, 0), (4, 700, 0, 53, 0, 0, 1887, 0, 0),
+           (5, 800, 0, 53, 0, 0, 1887, 0, 0), (6, 900, 0, 53, 0, 0, 1887, 0, 0)])
     boots, kit = 1 << 8, (1 << 5) | (1 << 7) | (1 << 8) | (1 << 10) | (1 << 20)
     table("SpellEquippedItems", ["ID", "SpellID", "EquippedItemClass", "EquippedItemInvTypes", "EquippedItemSubclass"],
-          [(1, 500, 4, boots, 0), (2, 600, 4, kit, 0), (3, 700, 4, boots, 0)])
+          [(1, 500, 4, boots, 0), (2, 600, 4, kit, 0), (3, 700, 4, boots, 0),
+           (4, 800, 2, 0, (1 << 1) | (1 << 8)),   # arma de duas mãos (machado, espada)
+           (5, 900, 4, 0, 1 << 6)])               # escudo
     table("SpellName", ["ID", "Name_lang"],
-          [(500, "Enchant Boots - Test Agility"), (600, "Test Armor Kit"), (700, "QAEnchant Boots")])
+          [(500, "Enchant Boots - Test Agility"), (600, "Test Armor Kit"), (700, "QAEnchant Boots"),
+           (800, "Enchant 2H Weapon - Test"), (900, "Enchant Shield - Test")])
     header = ["ID", "Name_lang", "Effect_0", "Effect_1", "Effect_2", "EffectPointsMin_0", "EffectPointsMin_1",
               "EffectPointsMin_2", "EffectArg_0", "EffectArg_1", "EffectArg_2"]
     table("SpellItemEnchantment", header,
@@ -207,7 +211,8 @@ def make_wago(folder, build):
            (8481, "Stamina +$k2 and Armor +$k1", 4, 5, 0, 16, 2, 0, 0, 7, 0)])
     table("SpellItemEnchantment.ptBR", header,
           [(1887, "Agilidade +7", 3, 0, 0, 0, 0, 0, 13823, 0, 0)])
-    table("SkillLineAbility", ["ID", "SkillLine", "Spell", "MinSkillLineRank"], [(1, 333, 500, 1)])
+    table("SkillLineAbility", ["ID", "SkillLine", "Spell", "MinSkillLineRank"],
+          [(1, 333, 500, 1), (2, 333, 800, 1), (3, 333, 900, 1)])
     table("ItemEffect", ["ID", "TriggerType", "SpellID"], [(1, 6, 500), (2, 0, 600), (3, 0, 500)])
     table("ItemXItemEffect", ["ID", "ItemEffectID", "ItemID"], [(1, 1, 108), (2, 2, 109), (3, 3, 110)])
 
@@ -299,11 +304,16 @@ def run(verbose=False):
         check("quest da caixa com o equipamento que pede", quests[13][7] == "105", quests[13][7])
         # encantamentos: profissão (nível do treinador), treinador, receita; kit que aplica; QA e pergaminho fora
         options = [tuple(o.values()) for o in D["enchantOptions"].values()]
-        check("opção da profissão", options[0] == (500, 1887, "8", "Enchant Boots - Test Agility", "p333:250,t9,f108"),
+        check("opção da profissão (com classe e máscaras do item)",
+              options[0] == (500, 1887, "8", "Enchant Boots - Test Agility", "p333:250,t9,f108", 4, 256, 0),
               options[0] if options else None)
-        check("kit que aplica em 4 espaços", options[1] == (600, 8481, "5,7,8,10", "Test Armor Kit", "u109"),
-              options[1] if len(options) > 1 else None)
-        check("feitiço de teste (QA) fora", len(options) == 2, len(options))
+        check("kit que aplica em 4 espaços", options[1] == (600, 8481, "5,7,8,10", "Test Armor Kit", "u109", 4,
+              (1 << 5) | (1 << 7) | (1 << 8) | (1 << 10) | (1 << 20), 0), options[1] if len(options) > 1 else None)
+        check("arma de duas mãos: só a mão principal", options[2][2] == "16" and options[2][5] == 2,
+              options[2] if len(options) > 2 else None)
+        check("escudo: a mão secundária", options[3][2] == "17" and options[3][7] == 64,
+              options[3] if len(options) > 3 else None)
+        check("feitiço de teste (QA) fora", len(options) == 4, len(options))
         e1887, e8481 = D["enchants"][1887], D["enchants"][8481]
         check("efeito por feitiço passivo", tuple(e1887.values()) == ("Agility +7", "ITEM_MOD_AGILITY_SHORT=7"),
               tuple(e1887.values()))

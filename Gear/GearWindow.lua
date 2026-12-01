@@ -59,7 +59,12 @@ local content, window -- quadro do conteúdo; janela própria (reserva)
 local model, scene, actor -- boneco: cena com ator (como a janela de personagem) ou DressUpModel (reserva)
 local dropdown, input, status, summary, detailsScroll, detailsChild, statsArea
 local buttons = {}   -- [slotID] = botão
+local enchantButtons = {} -- [slotID] = espaço pequeno do encantamento
 local selected       -- slotID selecionado (ou nil)
+local selectedEnchant = false -- o selecionado é o encantamento do espaço (não o item)
+local modelView -- frame do boneco (cena ou DressUpModel): os espaços pequenos ficam acima dele
+local RaiseEnchants -- (definida perto de BuildSlots)
+local Enchants = ns.GearEnchants
 local queued = false
 
 local function Enabled() return ns.Config:Get("gear.enabled") == true end
@@ -87,7 +92,16 @@ local function UpdateDetails()
     if not detailsChild then return end
     local entry = selected and Plan:Get(selected)
     local height
-    if not entry then
+    if entry and selectedEnchant then
+        -- Encantamento selecionado: de onde ele vem (ou como escolher um)
+        if entry.enchant then
+            height = ns.GearSourceView:Render(detailsChild, RIGHT_W - 22, Enchants:Effect(entry.enchant),
+                Enchants:Detail(selected, entry.enchant, entry.enchantSpell))
+        else
+            height = ns.GearSourceView:Render(detailsChild, RIGHT_W - 22, nil, nil, nil,
+                L["Choose an enchant from the list next to the planner, or type to filter it."])
+        end
+    elseif not entry then
         height = ns.GearSourceView:Render(detailsChild, RIGHT_W - 22, nil, nil, nil,
             L["Drag items onto the slots, or select a slot and Shift+click an item link. Right-click a slot for options."])
     else
@@ -99,9 +113,12 @@ local function UpdateDetails()
     detailsChild:SetHeight(math.max((type(height) == "number" and height or 0) + 8, 20))
 end
 
-local function Select(slotID)
+--- Seleciona o espaço (enchant = o espaço pequeno do encantamento) ou nada (nil).
+local function Select(slotID, enchant)
     selected = slotID
-    for id, button in pairs(buttons) do button:SetSelected(id == slotID) end
+    selectedEnchant = slotID ~= nil and enchant == true
+    for id, button in pairs(buttons) do button:SetSelected(id == slotID and not selectedEnchant) end
+    for id, button in pairs(enchantButtons) do button:SetSelected(id == slotID and selectedEnchant) end
     UpdateDetails()
 end
 
@@ -121,8 +138,40 @@ local REASONS = {
 local SEARCH_DELAY = 0.2 -- segundos depois da última tecla
 local searchToken = 0
 
+local ENCHANT_COLOR = { 0.2, 1, 0.2 }
+
+--- Lista de encantamentos do espaço selecionado (filtrada por `text`), na janela ao lado.
+function Window:ShowEnchants(text)
+    if not (selected and selectedEnchant) then return end
+    local slotID = selected
+    -- Só os encantamentos que servem para o item planejado (ex.: "2H Weapon" só em arma de duas mãos)
+    local entry = Plan:Get(slotID)
+    local options = Enchants:Find(slotID, text, entry and entry.id)
+    local list = {}
+    for i, option in ipairs(options) do
+        local effect, label = Enchants:Effect(option.enchant), Enchants:Label(option)
+        list[i] = { id = i, name = effect .. "  |cff9d9d9d" .. label .. "|r", icon = Enchants:Icon(option),
+            color = ENCHANT_COLOR, tooltip = function(tip)
+                tip:AddLine(effect, ENCHANT_COLOR[1], ENCHANT_COLOR[2], ENCHANT_COLOR[3])
+                tip:AddLine(label, 1, 1, 1)
+            end }
+    end
+    Popup:Show(list, false, { "TOPLEFT", content, "TOPRIGHT", 6, -104 }, function(index)
+        local option = options[index]
+        if not option then return end
+        Plan:SetEnchant(slotID, option.enchant, option.spell)
+        if input then input:SetText("") end
+        SetStatus(string.format(L["%s enchant: %s."], Slots:Get(slotID).label, Enchants:Effect(option.enchant)))
+    end)
+end
+
 function Window:Search()
     local text = input and input:GetText() or ""
+    -- Com o encantamento selecionado, a caixa filtra a lista de encantamentos
+    if selected and selectedEnchant then
+        self:ShowEnchants(text)
+        return
+    end
     if not ns.GearSearch:IsQuery(text) then
         Popup:Hide()
         return
@@ -190,7 +239,8 @@ end
 local ACTIONS = {
     click = function(button)
         if DropCursor(button) then return end
-        if selected == button.slot.id then Select(nil) else Select(button.slot.id) end
+        Popup:Hide()
+        if selected == button.slot.id and not selectedEnchant then Select(nil) else Select(button.slot.id) end
         if selected then SetStatus(string.format(L["%s selected: Shift+click an item link or type its ID."], button.slot.label)) end
     end,
     drop = function(button) DropCursor(button) end,
@@ -200,6 +250,27 @@ local ACTIONS = {
         local link = ns.SafeCall(GetInventoryItemLink, "player", button.slot.id)
         if link then Window:AddItem(link, button.slot.id) end
     end,
+}
+
+--- Espaço pequeno do encantamento: clique seleciona e abre a lista; direito remove.
+local ENCHANT_ACTIONS = {
+    enchant = function(button)
+        local id = button.slot.id
+        if not Plan:Get(id) then
+            SetStatus(L["Put an item in this slot first."], true)
+            return
+        end
+        if selected == id and selectedEnchant then
+            Select(nil)
+            Popup:Hide()
+            return
+        end
+        Select(id, true)
+        if input then input:SetText("") end
+        SetStatus(string.format(L["%s enchant selected: choose one in the list or type to filter it."], button.slot.label))
+        Window:ShowEnchants("")
+    end,
+    clearEnchant = function(button) Plan:SetEnchant(button.slot.id, nil) end,
 }
 
 --- Shift+clique num link com o planejador visível: vai para a caixa (se ela tem o foco)
@@ -296,6 +367,12 @@ function Window:Refresh()
         local entry = plan and plan.items[slot.id]
         local info = entry and Items:Info(entry.id, entry.link)
         buttons[slot.id]:SetItem(info, entry and Ownership:Where(entry.id), entry and entry.note)
+        local enchantButton = enchantButtons[slot.id]
+        if enchantButton then
+            local option = entry and entry.enchant and Enchants:Option(slot.id, entry.enchant, entry.enchantSpell)
+            enchantButton:SetEnchant(entry ~= nil, option and Enchants:Icon(option),
+                entry and entry.enchant and Enchants:Effect(entry.enchant), option and Enchants:Label(option))
+        end
     end
     UpdateDetails()
     if dropdown and dropdown.Refresh then dropdown:Refresh() end
@@ -461,6 +538,7 @@ local function BuildModel()
         model, view = created, created
         if type(model.SetCamDistanceScale) == "function" then pcall(model.SetCamDistanceScale, model, MODEL_ZOOM) end
     end
+    modelView = view
     -- Ocupa todo o espaço entre as colunas, do alto da janela até as armas
     view:SetPoint("TOPLEFT", content, "TOPLEFT", PAD + SLOT + MODEL_GAP, -4)
     view:SetPoint("BOTTOMRIGHT", content, "TOPLEFT", LEFT_W - PAD - SLOT - MODEL_GAP, TOP - COLUMN_HEIGHT)
@@ -485,18 +563,46 @@ local function BuildModel()
     end)
 end
 
+--- Espaços pequenos acima do boneco (a cena ocupa a área entre as colunas e pegaria o clique).
+--- Refeito a cada abertura: trocar de pai (aba / janela própria) pode mudar os níveis.
+RaiseEnchants = function()
+    local level = modelView and ns.SafeCall(modelView.GetFrameLevel, modelView)
+    if type(level) ~= "number" then return end
+    for _, button in pairs(enchantButtons) do
+        local own = ns.SafeCall(button.GetFrameLevel, button)
+        if type(own) ~= "number" or own <= level then button:SetFrameLevel(level + 5) end
+    end
+end
+
 local function BuildSlots()
     local left, right, bottom = Slots:Column("left"), Slots:Column("right"), Slots:Column("bottom")
+    -- Espaço pequeno do encantamento do lado de dentro (voltado para o boneco; armas: em cima).
+    -- Fica num nível acima do boneco: a cena ocupa a área entre as colunas e pegaria o clique.
+    local function Enchant(b, slot, side)
+        if not Enchants:HasSlot(slot.id) then return end
+        local e = ns.GearSlotButton:CreateEnchant(content, slot, ENCHANT_ACTIONS)
+        if side == "left" then
+            e:SetPoint("LEFT", b, "RIGHT", 5, 0)
+        elseif side == "right" then
+            e:SetPoint("RIGHT", b, "LEFT", -5, 0)
+        else
+            e:SetPoint("BOTTOM", b, "TOP", 0, 5)
+        end
+        enchantButtons[slot.id] = e
+        RaiseEnchants()
+    end
     for i, slot in ipairs(left) do
         local b = ns.GearSlotButton:Create(content, slot, ACTIONS)
         local position = LEFT_POSITIONS[i] or i
         b:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, TOP - (position - 1) * STEP)
         buttons[slot.id] = b
+        Enchant(b, slot, "left")
     end
     for i, slot in ipairs(right) do
         local b = ns.GearSlotButton:Create(content, slot, ACTIONS)
         b:SetPoint("TOPLEFT", content, "TOPLEFT", LEFT_W - PAD - SLOT, TOP - (i - 1) * STEP)
         buttons[slot.id] = b
+        Enchant(b, slot, "right")
     end
     local spacing = SLOT + 6
     local startX = LEFT_W / 2 - SLOT / 2 - ((#bottom - 1) * spacing) / 2
@@ -504,6 +610,7 @@ local function BuildSlots()
         local b = ns.GearSlotButton:Create(content, slot, ACTIONS)
         b:SetPoint("TOPLEFT", content, "TOPLEFT", startX + (i - 1) * spacing, TOP - COLUMN_HEIGHT - 8)
         buttons[slot.id] = b
+        Enchant(b, slot, "top")
     end
     summary = Skin.Text(content, "", "GameFontHighlightSmall")
     summary:SetPoint("BOTTOM", content, "BOTTOMLEFT", LEFT_W / 2, 6)
@@ -579,6 +686,7 @@ local function BuildContent()
     content:SetScript("OnShow", function()
         ns.GearItemSources:Reset()
         ns.GearQuestChain:Reset()
+        RaiseEnchants()
         TryOnPlan(true)
         Window:Refresh()
     end)
@@ -663,7 +771,8 @@ function Window:Toggle() if self:IsShown() then self:Hide() else self:Show() end
 function Window:Parts()
     return { frame = content, window = window, model = model, scene = scene, actor = actor, input = input,
              status = status, summary = summary,
-             buttons = buttons, selected = selected, statsArea = statsArea }
+             buttons = buttons, enchantButtons = enchantButtons, selected = selected,
+             selectedEnchant = selectedEnchant, statsArea = statsArea }
 end
 
 -- ----------------------------------------------------------------

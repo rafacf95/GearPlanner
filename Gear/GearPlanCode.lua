@@ -2,7 +2,7 @@
 --  GearPlanCode.lua
 --  Exportar e importar planos como texto (para copiar, guardar e mandar
 --  a outros jogadores).
---    Código:  GP1:<nome>:<espaço>=<itemID>;<espaço>=<itemID>;...
+--    Código:  GP1:<nome>:<espaço>=<itemID>[+<encantamento>];<espaço>=<itemID>;...
 --             (no nome, "%", ":" e ";" viram %XX; também aceita o WU1:
 --             exportado pelo planejador do WowUtilities, mesmo formato)
 --    Lista:   IDs e/ou links de itens separados por espaço, vírgula ou
@@ -35,7 +35,9 @@ function Code:Export(plan)
     local parts = {}
     for _, slot in ipairs(ns.GearSlots:All()) do
         local entry = plan.items[slot.id]
-        if entry then parts[#parts + 1] = slot.id .. "=" .. entry.id end
+        if entry then
+            parts[#parts + 1] = slot.id .. "=" .. entry.id .. (entry.enchant and ("+" .. entry.enchant) or "")
+        end
     end
     return PREFIX .. ":" .. Escape(plan.name or "") .. ":" .. table.concat(parts, ";")
 end
@@ -47,8 +49,8 @@ function Code:Parse(text)
     local prefix, name, body = text:match("^(%w+):([^:]*):(.*)$")
     if prefix and ACCEPTED[prefix] then
         local items = {}
-        for slot, id in body:gmatch("(%d+)=(%d+)") do
-            items[#items + 1] = { slot = tonumber(slot), id = tonumber(id) }
+        for slot, id, enchant in body:gmatch("(%d+)=(%d+)%+?(%d*)") do
+            items[#items + 1] = { slot = tonumber(slot), id = tonumber(id), enchant = tonumber(enchant) }
         end
         return { kind = "code", name = Unescape(name), items = items }
     end
@@ -89,7 +91,13 @@ function Code:Import(text)
     for _, item in ipairs(parsed.items) do
         local equipLoc = item.id and ns.GearItems:Basic(item.link or item.id)
         local slot = equipLoc and ns.GearPlan:Place({ id = item.id, link = item.link, equipLoc = equipLoc }, item.slot)
-        if slot then added = added + 1 else skipped = skipped + 1 end
+        if slot then
+            added = added + 1
+            -- Plano novo: o espaço vem sem encantamento; aplica o do código (se houver)
+            ns.GearPlan:SetEnchant(slot, item.enchant, item.enchant and ns.GearEnchants:SpellFor(slot, item.enchant))
+        else
+            skipped = skipped + 1
+        end
     end
     return added, skipped, name
 end

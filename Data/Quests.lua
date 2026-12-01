@@ -511,6 +511,7 @@ D.quests = {
 [700]={"A King's Tribute",2784,4294967373,0,689,2790},
 [704]={"Agmond's Fate",1344,4294967373,0,739,1344},
 [705]={"Pearl Diving",2817,0,0,0,2817},
+[706]={"Fiery Blaze Enchantments",2860,4294967373,0,0,2860},
 [707]={"Ironband Wants You!",1344,4294967373,0,0,1356},
 [709]={"Solution to Doom",2785,0,0,0,2785},
 [710]={"Study of the Elements: Rock",2921,0,0,0,2921},

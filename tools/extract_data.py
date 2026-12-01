@@ -593,7 +593,8 @@ class Builder:
             tokens = self.sources(iid)
             if tokens:
                 self.items[iid] = tokens
-        for _, _, _, _, sources in self.enchant_options:
+        for option in self.enchant_options:
+            sources = option[4]
             for source in sources:
                 if source[0] == "t":
                     self.npc_ids.add(int(source[1:]))
@@ -850,17 +851,18 @@ def emit(out_dir, builder, qdb, eg):
         lines.append("[%d]={%s,%s}," % (eid, lua_str(text), lua_str(packed)))
     lines.append("}\n")
     lines.append("D.enchantOptions = {")
-    for spell, eid, slots, label, sources in builder.enchant_options:
-        lines.append("{%d,%d,%s,%s,%s}," % (spell, eid, lua_str(",".join(str(s) for s in slots)), lua_str(label),
-                                            lua_str(",".join(sources))))
+    for spell, eid, slots, label, sources, cls, inv, sub in builder.enchant_options:
+        lines.append("{%d,%d,%s,%s,%s,%d,%d,%d}," % (spell, eid, lua_str(",".join(str(s) for s in slots)),
+                                                       lua_str(label), lua_str(",".join(sources)), cls, inv, sub))
     lines.append("}\n")
     lines.append("D.enchantItems = {")
     for iid in sorted(builder.enchant_items):
         lines.append("[%d]=%s," % (iid, lua_str(builder.enchant_items[iid])))
     lines.append("}\n")
     put("Enchants.lua", "Encantamentos (tabelas do cliente do Forever via wago.tools): [encantamento] = { efeito,\n"
-        "--  \"CHAVE=valor,...\" }; opções = { feitiço, encantamento, \"espaços\", nome, \"origens\" }\n"
-        "--  (p<profissão>:<nível>, t<treinador>, f<receita>, u<item que aplica>, q<quest>); itens = nome.",
+        "--  \"CHAVE=valor,...\" }; opções = { feitiço, encantamento, \"espaços\", nome, \"origens\", classe do item,\n"
+        "--  máscara de inventário, máscara de subclasse } (origens: p<profissão>[:<nível>], t<treinador>,\n"
+        "--  f<receita>, u<item que aplica>, q<quest>); itens = nome.",
         "\n".join(lines))
 
     ptbr = dict(npcs=qdb.names("Npc", "ptBR"), quests=qdb.names("Quest", "ptBR"),
@@ -917,7 +919,8 @@ def main(argv=None):
     print("origens: drop %d, drop do mundo %d, objeto %d, vendedor %d, quest %d, receita %d" % (
         counts["d"], counts["w"], counts["o"], counts["v"], counts["q"], counts["r"]))
     per_slot = defaultdict(int)
-    for _, _, slots, _, _ in builder.enchant_options:
+    for option in builder.enchant_options:
+        slots = option[2]
         for slot in slots:
             per_slot[slot] += 1
     print("encantamentos: %d efeitos, %d opções, %d itens (receitas/aplicam) | por espaço: %s" % (

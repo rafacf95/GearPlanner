@@ -5,7 +5,8 @@ e só são baixadas se faltarem (a versão é a mesma do EG Link mais novo: o bu
 
 O que sai (ver extract_data.emit):
   enchants[enchantID] = (texto enUS, texto ptBR, atributos {chave ITEM_MOD_*: valor})
-  options = [(spellID, enchantID, [espaços], rótulo enUS, [origens])]
+  options = [(spellID, enchantID, [espaços], rótulo enUS, [origens], classe, máscara de inventário,
+              máscara de subclasse)]   (as três últimas: o addon confere com o item planejado)
       origens: "p<profissão>[:<nível>]", "t<npc treinador>", "f<item receita>", "u<item que aplica>",
                "q<quest que dá o encantamento>"
   items[itemID] = nome enUS   (receitas e itens que aplicam: aparecem como origem)
@@ -31,8 +32,35 @@ TABLES = ["SpellEffect", "SpellEquippedItems", "SpellName", "SpellItemEnchantmen
 URL = "https://wago.tools/db2/%s/csv?build=%s%s"
 USER_AGENT = "GearPlanner-extractor"
 
-# Tipo de inventário (bit da máscara) -> espaço do planejador
-INV_TO_SLOT = {1: 1, 2: 2, 16: 15, 5: 5, 20: 5, 9: 9, 10: 10, 6: 6, 7: 7, 8: 8}
+# Tipo de inventário (bit da máscara) -> espaço do planejador (14 escudo e 23 item de mão secundária -> 17).
+# Sem cintura (6): pedido do usuário (os "Tinker" de Engenharia ficam de fora).
+INV_TO_SLOT = {1: 1, 2: 2, 16: 15, 5: 5, 20: 5, 9: 9, 10: 10, 7: 7, 8: 8, 14: 17, 23: 17}
+MAIN_HAND, OFF_HAND, RANGED = 16, 17, 18
+# Subclasses de arma (classe 2): corpo a corpo de uma mão, de duas mãos e de longo alcance
+WEAPON_ONE_HAND = {0, 4, 7, 13, 15}          # machado, maça, espada, punho, adaga
+WEAPON_TWO_HAND = {1, 5, 6, 8, 10, 17}       # machado, maça, haste, espada, cajado, lança
+WEAPON_RANGED = {2, 3, 18}                   # arco, arma de fogo, besta (miras)
+ARMOR_SHIELD = 6                             # subclasse escudo (classe 4)
+
+
+def _slots(cls, inv, sub):
+    """Espaços do planejador onde o encantamento cabe (classe, máscara de inventário, máscara de subclasse)."""
+    bits = {b for b in range(32) if sub & (1 << b)}
+    if cls == 2:
+        slots = set()
+        if bits & (WEAPON_ONE_HAND | WEAPON_TWO_HAND):
+            slots.add(MAIN_HAND)
+        if bits & WEAPON_ONE_HAND:
+            slots.add(OFF_HAND)
+        if bits & WEAPON_RANGED:
+            slots.add(RANGED)
+        return sorted(slots)
+    if cls == 4:
+        slots = {slot for b, slot in INV_TO_SLOT.items() if inv & (1 << b)}
+        if not inv and ARMOR_SHIELD in bits:
+            slots.add(OFF_HAND)
+        return sorted(slots)
+    return []
 
 ENCHANT_ITEM = 53
 TRIGGER_USE, TRIGGER_LEARN = 0, 6
@@ -175,14 +203,16 @@ def build(wago, eg, item_name, trainer_limit=6):
         if _int(e["Effect"]) == ENCHANT_ITEM and _int(e.get("EffectMiscValue_0")):
             enchant_by_spell[spell] = _int(e["EffectMiscValue_0"])
     names = {_int(r["ID"]): r["Name_lang"] for r in wago.rows("SpellName")}
-    slots_by_spell = {}
+    slots_by_spell, filters = {}, {}
     for r in wago.rows("SpellEquippedItems"):
         spell = _int(r["SpellID"])
-        if spell in enchant_by_spell and _int(r["EquippedItemClass"]) == 4:
-            mask = _int(r["EquippedItemInvTypes"])
-            slots = sorted({slot for inv, slot in INV_TO_SLOT.items() if mask & (1 << inv)})
-            if slots:
-                slots_by_spell[spell] = slots
+        if spell not in enchant_by_spell:
+            continue
+        cls, inv, sub = _int(r["EquippedItemClass"]), _int(r["EquippedItemInvTypes"]), _int(r["EquippedItemSubclass"])
+        slots = _slots(cls, inv, sub)
+        if slots:
+            slots_by_spell[spell] = slots
+            filters[spell] = (cls, inv, sub)   # o addon confere com o item planejado
     sie = {_int(r["ID"]): r for r in wago.rows("SpellItemEnchantment")}
     sie_pt = {_int(r["ID"]): r for r in wago.rows("SpellItemEnchantment", "ptBR")}
     # Profissão do feitiço; o nível exigido vem do treinador no EG (o MinSkillLineRank do DB2 é 1)
@@ -244,5 +274,5 @@ def build(wago, eg, item_name, trainer_limit=6):
             stats, values = _enchant(row, effects_by_spell)
             pt = sie_pt.get(enchant)
             enchants[enchant] = (_text(row["Name_lang"], values), _text(pt["Name_lang"], values) if pt else "", stats)
-        options.append((spell, enchant, slots_by_spell[spell], label, sources))
+        options.append((spell, enchant, slots_by_spell[spell], label, sources) + filters[spell])
     return enchants, options, items

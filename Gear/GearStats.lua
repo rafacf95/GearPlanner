@@ -2,9 +2,10 @@
 --  GearStats.lua
 --  Soma dos atributos dos itens do plano e comparação com o que o
 --  jogador tem equipado (C_Item.GetItemStats; GetItemStats não existe no
---  Forever). Sem encantamentos dos dois lados: o plano usa o item puro e
---  o equipado também é lido pelo ID ("item:<id>"). Bônus de conjunto não
---  entram (o jogo não informa os valores). O dano por segundo da arma não
+--  Forever). O GetItemStats ignora encantamentos: os do plano (escolhidos
+--  nos espaços pequenos) e os do equipado (nº no link do item) entram pela
+--  base embutida (GearEnchants:Stats). Bônus de conjunto não entram (o
+--  jogo não informa os valores). O dano por segundo da arma não
 --  entra na soma: aparece à parte (mão principal + secundária).
 --  Sem interface: Rows() devolve as linhas prontas para o painel.
 -- ============================================================
@@ -41,9 +42,12 @@ function Stats:Of(id)
     return StatsOf("item:" .. id)
 end
 
---- Soma de uma lista de itemIDs: { [chave] = valor }, dps (mão principal + secundária).
-local function Sum(ids, weaponIDs)
+--- Soma de uma lista de itemIDs (+ encantamentos): { [chave] = valor }, dps (mão principal + secundária).
+local function Sum(ids, weaponIDs, enchantIDs)
     local totals = {}
+    for _, enchant in ipairs(enchantIDs or {}) do
+        for key, value in pairs(ns.GearEnchants:Stats(enchant)) do totals[key] = (totals[key] or 0) + value end
+    end
     for _, id in ipairs(ids) do
         for key, value in pairs(Stats:Of(id) or {}) do
             if key ~= DPS_KEY and type(value) == "number" then totals[key] = (totals[key] or 0) + value end
@@ -62,28 +66,33 @@ local function IsWeaponSlot(slotID) return slotID == ns.GearSlots.MAIN_HAND or s
 --- Totais do plano (ativo, se não for passado).
 function Stats:PlanTotals(plan)
     plan = plan or ns.GearPlan:Active()
-    local ids, weapons = {}, {}
+    local ids, weapons, enchants = {}, {}, {}
     for _, slot in ipairs(ns.GearSlots:All()) do
         local entry = plan and plan.items[slot.id]
         if entry then
             ids[#ids + 1] = entry.id
             if IsWeaponSlot(slot.id) then weapons[#weapons + 1] = entry.id end
+            if entry.enchant then enchants[#enchants + 1] = entry.enchant end
         end
     end
-    return Sum(ids, weapons)
+    return Sum(ids, weapons, enchants)
 end
 
 --- Totais do que está equipado agora, nos mesmos espaços do planejador.
 function Stats:EquippedTotals()
-    local ids, weapons = {}, {}
+    local ids, weapons, enchants = {}, {}, {}
     for _, slot in ipairs(ns.GearSlots:All()) do
         local id = ns.SafeCall(GetInventoryItemID, "player", slot.id)
         if type(id) == "number" then
             ids[#ids + 1] = id
             if IsWeaponSlot(slot.id) then weapons[#weapons + 1] = id end
+            -- Encantamento do item equipado: 2º campo do link ("item:<id>:<encantamento>")
+            local link = ns.SafeCall(GetInventoryItemLink, "player", slot.id)
+            local enchant = type(link) == "string" and tonumber(link:match("item:%d+:(%d+)"))
+            if enchant and enchant > 0 then enchants[#enchants + 1] = enchant end
         end
     end
-    return Sum(ids, weapons)
+    return Sum(ids, weapons, enchants)
 end
 
 --- Nome do atributo no idioma do jogo (as chaves são as strings globais do cliente).
