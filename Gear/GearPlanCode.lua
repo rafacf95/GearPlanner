@@ -3,8 +3,7 @@
 --  Exportar e importar planos como texto (para copiar, guardar e mandar
 --  a outros jogadores).
 --    Código:  GP1:<nome>:<espaço>=<itemID>[+<encantamento>];<espaço>=<itemID>;...
---             (no nome, "%", ":" e ";" viram %XX; também aceita o WU1:
---             exportado pelo planejador do WowUtilities, mesmo formato)
+--             (no nome, "%", ":" e ";" viram %XX)
 --    Lista:   IDs e/ou links de itens separados por espaço, vírgula ou
 --             ponto e vírgula; cada item vai para o espaço do seu tipo.
 --  Importar sempre cria um plano novo (os existentes não mudam).
@@ -18,7 +17,7 @@ local Code = {}
 ns.GearPlanCode = Code
 
 local PREFIX = "GP1"
-local ACCEPTED = { GP1 = true, WU1 = true }
+local ACCEPTED = { GP1 = true }
 
 local function Escape(text)
     return (tostring(text):gsub("[%%:;]", function(c) return string.format("%%%02X", c:byte()) end))

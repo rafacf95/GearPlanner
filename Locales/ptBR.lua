@@ -9,7 +9,6 @@ if ns.locale ~= "ptBR" then return end
 ns.RegisterLocale("ptBR", {
     ["Gear Planner — commands:"] = "Gear Planner — comandos:",
     ["/bis — opens the gear planner"] = "/bis — abre o planejador de equipamento",
-    ["Brought %d plan(s) from the WowUtilities gear planner."] = "%d plano(s) trazido(s) do planejador do WowUtilities.",
     ["BiS"] = "BiS",
     ["Imported"] = "Importado",
     ["Equipped"] = "Equipado",

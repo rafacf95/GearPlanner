@@ -1220,71 +1220,9 @@ test("comandos: /bis sem argumento abre, desconhecido mostra a ajuda", function(
     check(H.printedWith("/bis debug", mark), "debug na ajuda")
 end)
 
--- ----- Migração do WowUtilities -----
-
-test("migracao: planos, banco, origens e opcoes do WowUtilities, uma vez so", function()
-    local function plan(name, items) return { name = name, items = items } end
-    local function item(id) return { id = id } end
-    local db = ns.db
-    local saved = { db.gearPlans, db.gearBank, db.gearLearned, db.migratedFrom, db.ui.gearWindow }
-    set("WowUtilitiesDB", {
-        gear = { enabled = false, characterButton = false, sourceQuestie = false, showChains = false },
-        ui = { gearWindow = { point = "LEFT", x = 10, y = 20 } },
-        gearPlans = {
-            ["Ana-Realm"] = { active = 2, plans = { plan("BiS", { [1] = item(1001) }), plan("Tank", { [5] = item(1002) }) } },
-            ["Bia-Realm"] = { active = 1, plans = { plan("BiS", { [1] = item(2001) }), plan("Same", { [2] = item(2002) }),
-                                                    plan("Empty", {}) } },
-            ["Cai-Realm"] = { active = 1, plans = { plan("BiS", {}) } },
-        },
-        gearBank = { ["Ana-Realm"] = { [1001] = true } },
-        gearLearned = { [1001] = { loot = {}, quests = { [5] = "Old" } }, [1003] = { loot = {}, quests = {} } },
-    })
-    -- Aqui: Ana só com o "BiS" vazio criado ao abrir; Bia com planos próprios
-    db.gearPlans = {
-        ["Ana-Realm"] = { active = 1, plans = { plan("BiS", {}) } },
-        ["Bia-Realm"] = { active = 1, plans = { plan("BiS", { [1] = item(9999) }), plan("Same", { [2] = item(2002) }) } },
-    }
-    db.gearBank, db.gearLearned = nil, { [1001] = { loot = {}, quests = { [6] = "Mine" } } }
-    db.migratedFrom, db.ui.gearWindow = nil, nil
-    local mark = #H.printed
-
-    eq(ns.Migration:Run(), 3, "tres planos trazidos")
-    local ana = db.gearPlans["Ana-Realm"]
-    eq(#ana.plans, 2, "Ana: registro do WowUtilities inteiro")
-    eq(ana.active, 2, "Ana: plano ativo mantido")
-    eq(ana.plans[1].items[1].id, 1001, "Ana: itens")
-    local bia = db.gearPlans["Bia-Realm"]
-    eq(#bia.plans, 3, "Bia: so o BiS diferente acrescentado (igual e vazio pulados)")
-    eq(bia.plans[3].name, "BiS (WowUtilities)", "Bia: nome repetido ganha sufixo")
-    eq(bia.plans[3].items[1].id, 2001, "Bia: itens do acrescentado")
-    eq(db.gearPlans["Cai-Realm"], nil, "Cai: sem itens, nada vem")
-    eq(db.gearBank["Ana-Realm"][1001], true, "banco lembrado")
-    eq(db.gearLearned[1001].quests[6], "Mine", "aprendido daqui mantido")
-    eq(db.gearLearned[1001].quests[5], nil, "nao mistura o mesmo item")
-    check(db.gearLearned[1003] ~= nil, "aprendido novo")
-    eq(ns.Config:Get("gear.sourceQuestie"), false, "opcao de origem copiada")
-    eq(ns.Config:Get("gear.showChains"), false, "opcao de chains copiada")
-    eq(ns.Config:Get("gear.enabled"), true, "ligar nao vem")
-    eq(ns.Config:Get("gear.characterButton"), true, "aba nao vem")
-    eq(db.ui.gearWindow.point, "LEFT", "posicao da janela")
-    eq(db.migratedFrom, "WowUtilities", "marcado como feito")
-    check(H.printedWith(string.format(L["Brought %d plan(s) from the WowUtilities gear planner."], 3), mark), "aviso no chat")
-    ana.plans[1].items[1].id = 5
-    eq(WowUtilitiesDB.gearPlans["Ana-Realm"].plans[1].items[1].id, 1001, "copia, nao referencia; nada apagado")
-    eq(ns.Migration:Run(), nil, "nao repete")
-    -- Sem o WowUtilities: nada, e nao marca
-    db.migratedFrom = nil
-    set("WowUtilitiesDB", nil)
-    eq(ns.Migration:Run(), nil, "sem WowUtilities nao faz nada")
-    eq(db.migratedFrom, nil, "sem WowUtilities nao marca")
-
-    db.gearPlans, db.gearBank, db.gearLearned, db.migratedFrom, db.ui.gearWindow = saved[1], saved[2], saved[3], saved[4], saved[5]
-    ns.Config:ResetSection("gear")
-end)
-
-test("exportar: GP1 e importar aceita o WU1 do WowUtilities", function()
-    local parsed = ns.GearPlanCode:Parse("WU1:Old:1=1001")
-    eq(parsed and parsed.kind, "code", "aceita WU1")
+test("exportar: GP1 com o nome escapado; outro prefixo nao e codigo", function()
+    eq(ns.GearPlanCode:Parse("WU1:Old:1=1001"), nil, "WU1 (nunca publicado) nao e aceito")
+    local parsed
     parsed = ns.GearPlanCode:Parse("GP1:New%3A:1=1001;5=1002")
     eq(parsed and parsed.name, "New:", "aceita GP1 com o nome escapado")
     eq(parsed and #parsed.items, 2, "itens do GP1")

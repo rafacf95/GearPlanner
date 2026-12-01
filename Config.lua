@@ -3,8 +3,7 @@
 --  Configuração persistente (SavedVariables GearPlannerDB) com valores
 --  padrão e notificação de mudanças (Observer, via ns.Bus).
 --  Responsabilidade única: ler/gravar configuração. Não conhece UI.
---  As opções ficam em "gear.*" (mesmos caminhos do WowUtilities, de onde
---  o planejador veio).
+--  As opções ficam em "gear.*".
 -- ============================================================
 
 local _, ns = ...
