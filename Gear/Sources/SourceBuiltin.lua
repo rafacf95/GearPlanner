@@ -6,12 +6,15 @@
 --  :Available(), :Lookup(itemID) -> lista de entradas.
 --    D.items[id] = "d<npc>[:chance],w<n>,o<objeto>,v<npc>,q<quest>,r<receita>"
 --                  (~q = só do Questie, ~e = só do EG);
---    D.npcs[id] = { nome, área, 1 se boss }; D.quests[id] = { nome, quem recebe,
+--    D.npcs[id] = { nome, área, 1 se boss, facção amiga ("A"/"H"/"") };
+--    D.quests[id] = { nome, quem recebe,
 --    raças, classes, passo anterior, quem inicia }; D.objects, D.recipes[id] =
 --    { subclasse (profissão), nome }, D.zones[área] = dungeon, D.l10n (ptBR).
 --  Com o Questie ligado e instalado, as origens marcadas ~q ficam de fora
 --  (o Questie já as mostra ao vivo); as do EG continuam.
 --  Boss numa dungeon vira cartão no planejador (sem retrato: ícone genérico).
+--  Vendedores e drops de NPC amigo só da outra facção ficam de fora (até
+--  MAX_VENDORS vendedores da facção do jogador por item).
 -- ============================================================
 
 local _, ns = ...
@@ -20,6 +23,16 @@ local Source = { key = "builtin" }
 ns.GearSourceBuiltin = Source
 
 local parsed = {} -- [itemID] = { tokens }
+local MAX_VENDORS = 3
+local FACTION = { A = "Alliance", H = "Horde" }
+
+--- NPC amigo só da outra facção (vendedor de Ironforge para um jogador da Horda)?
+local function OtherFaction(npc)
+    local faction = FACTION[npc[4]]
+    if not faction then return false end
+    local mine = ns.SafeCall(UnitFactionGroup, "player")
+    return type(mine) == "string" and mine ~= faction
+end
 
 local function Data()
     local d = ns.GearData
@@ -127,17 +140,17 @@ local function WithChance(name, chance)
 end
 
 local function Entries(D, id, skip, depth)
-    local out, dropZones = {}, {}
+    local out, dropZones, vendors = {}, {}, 0
     for _, token in ipairs(Tokens(D, id)) do
         if not (skip and token.tag == "q") then
             local kind, ident = token.kind, token.id
             if kind == "d" then
                 local npc = D.npcs[ident]
-                if npc then
-                    local who = WithChance(Source:NpcName(ident), token.chance)
+                if npc and not OtherFaction(npc) then
                     local place = Source:ZoneName(npc[2])
                     if npc[3] == 1 and D.zones and D.zones[npc[2]] and place then
-                        out[#out + 1] = { kind = "boss", place = place, who = who, npcIDs = { ident }, builtin = true }
+                        out[#out + 1] = { kind = "boss", place = place, who = WithChance(Source:NpcName(ident), token.chance),
+                            npcIDs = { ident }, builtin = true }
                     else
                         local key = place or ""
                         local group = dropZones[key]
@@ -146,7 +159,7 @@ local function Entries(D, id, skip, depth)
                             dropZones[key] = group
                             out[#out + 1] = group
                         end
-                        table.insert(group.npcs, { id = ident, name = who })
+                        table.insert(group.npcs, { id = ident, name = Source:NpcName(ident), chance = token.chance })
                     end
                 end
             elseif kind == "w" then
@@ -156,7 +169,8 @@ local function Entries(D, id, skip, depth)
                 if name then out[#out + 1] = { kind = "object", who = name } end
             elseif kind == "v" then
                 local npc = D.npcs[ident]
-                if npc then
+                if npc and not OtherFaction(npc) and vendors < MAX_VENDORS then
+                    vendors = vendors + 1
                     out[#out + 1] = { kind = "vendor", who = Source:NpcName(ident), place = Source:ZoneName(npc[2]) }
                 end
             elseif kind == "q" then

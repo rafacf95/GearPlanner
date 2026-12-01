@@ -1878,10 +1878,12 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     eq(rows[1].portrait:GetTexture(), "trash-icon", "icone de trash")
     H.script(rows[1], "OnClick")
     eq(opened.index, 2, "abre no trash")
-    -- Quest: texto embaixo (sem cartao)
+    -- Quest sem chain: topico "Quest" com um cartao (sem cartao de boss)
     H.script(parts.buttons[13], "OnClick", "LeftButton")
-    eq(#View:Rows(), 0, "quest nao vira cartao")
-    has(View:Text(), "For The Horde!", "quest em texto")
+    eq(#View:Rows(), 0, "quest nao vira cartao de boss")
+    eq(View:ChainHeads()[1].title:GetText(), L["Quest"], "topico Quest")
+    eq(View:Steps()[1].name:GetText(), "For The Horde!", "cartao da quest")
+    eq(View:Steps()[1].giver:GetText(), "Thrall, Orgrimmar", "quem entrega embaixo")
     -- Nota pelo popup: aparece na tooltip e na coluna
     GearWindow:EditNote(13)
     H.popup.editBox:SetText("  Ask the guild  ")
@@ -2308,6 +2310,117 @@ test("addon: nenhum frame ouve COMBAT_LOG_EVENT_UNFILTERED (acao protegida no Fo
     for _, frame in ipairs(H.eventFrames) do
         check(not S(frame).events.COMBAT_LOG_EVENT_UNFILTERED, "frame registrou o log de combate")
     end
+end)
+
+test("gear: chain na coluna da direita em cartoes, um por passo", function()
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    ns.GearSourceJournal:Reset()
+    FakeBuiltin()
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return id == 5999 end })
+    local detail = Sources:Detail(1011)
+    eq(#detail.chains, 1, "uma chain")
+    eq(#detail.lines, 0, "a quest com chain sai do texto")
+    local chain = detail.chains[1]
+    eq(chain.title, string.format(L["Quest: %s"], "Final Step") .. " (Thrall)", "titulo = a quest")
+    eq(chain.summary, string.format(L["Chain: %d of %d done"], 1, 2), "resumo")
+    check(chain.steps[1].done and not chain.steps[1].next, "passo 1 feito")
+    check(chain.steps[2].next and not chain.steps[2].done, "passo 2 e o proximo")
+    local View = ns.GearSourceView
+    local parent = CreateFrame("Frame", nil, UIParent)
+    View:Render(parent, 211, "Short Sword", detail)
+    eq(View:ChainHeads()[1].title:GetText(), chain.title, "titulo desenhado")
+    local cards = View:Steps()
+    eq(#cards, 2, "um cartao por passo")
+    eq(cards[1].name:GetText(), "1. First Step", "numero e nome")
+    eq(cards[1].giver:GetText(), "Rexxar", "quem entrega embaixo")
+    check(cards[1].check:IsShown(), "marca de feito")
+    eq(select(2, cards[1].name:GetTextColor()), 0.82, "feito em verde")
+    check(not cards[2].check:IsShown(), "proximo sem marca")
+    eq(select(3, cards[2].name:GetTextColor()), 0, "proximo em dourado")
+    local _, _, _, _, y1 = cards[1]:GetPoint(1)
+    local _, _, _, _, y2 = cards[2]:GetPoint(1)
+    check(y2 < y1, "segundo cartao abaixo do primeiro")
+    -- Nome longo quebra em duas linhas: o cartao cresce
+    local short = cards[1]:GetHeight()
+    View:Render(parent, 211, "Short Sword", { dungeons = {}, lines = {}, chains = { { title = "Q", summary = "S",
+        steps = { { index = 1, name = string.rep("Long Name ", 6), giver = "Rexxar", next = true } } } } })
+    check(View:Steps()[1]:GetHeight() > short, "cartao mais alto com nome em duas linhas")
+    -- Tudo feito
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function() return true end })
+    eq(Sources:Detail(1011).chains[1].summary, string.format(L["Chain complete (%d steps)"], 2), "chain completa")
+    -- Sem a opcao de chains: a quest vai para o topico Quest
+    ns.Config:Set("gear.showChains", false)
+    detail = Sources:Detail(1011)
+    eq(#detail.chains, 0, "sem chain")
+    eq(detail.topics[1].title, L["Quest"], "topico Quest")
+    eq(detail.topics[1].cards[1].name, "Final Step", "cartao da quest")
+    ns.Config:Set("gear.showChains", true)
+    UseData(EmptyData)
+end)
+
+test("gear: origem por topicos em cartoes (quest, vendedor, drop) e sem a outra faccao", function()
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    set("C_Map", { GetAreaInfo = function(id)
+        return ({ [2057] = "Scholomance", [2017] = "Stratholme", [1637] = "Orgrimmar", [1537] = "Ironforge" })[id]
+    end })
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return id == 7001 end })
+    ns.GearSourceJournal:Reset()
+    FakeBuiltin()
+    local D = ns.GearData
+    D.items[1009] = "v501,v502,d10486:12,q7001"
+    D.npcs[501] = { "Deliana", 1537, 0, "A" } -- Ironforge: so da Alianca
+    D.npcs[502] = { "Mokvar", 1637, 0, "H" }
+    D.quests[7001] = { "Simple Quest", 9000, 0, 0, 0, 0 }
+    ns.GearSourceBuiltin:Reset()
+    Sources:Reset()
+    local detail = Sources:Detail(1009)
+    local titles = {}
+    for _, topic in ipairs(detail.topics) do titles[#titles + 1] = topic.title end
+    eq(table.concat(titles, ","), table.concat({ L["Quest"], L["Vendor"], L["Drop"] }, ","), "topicos na ordem")
+    local quest, vendor, drop = detail.topics[1].cards[1], detail.topics[2].cards, detail.topics[3].cards[1]
+    check(quest.name == "Simple Quest" and quest.giver == "Thrall" and quest.done, "quest concluida com quem entrega")
+    eq(#vendor, 1, "vendedor da Alianca fora")
+    check(vendor[1].name == "Mokvar" and vendor[1].giver == "Orgrimmar", "vendedor da Horda com o lugar")
+    check(drop.name == "Risen Warrior" and drop.giver == "Scholomance  ·  12%", "drop: lugar e chance embaixo")
+    eq(#detail.lines, 0, "nada em texto")
+    -- Desenho: titulo do topico + cartoes brancos; a quest concluida em verde com a marca
+    local View = ns.GearSourceView
+    local parent = CreateFrame("Frame", nil, UIParent)
+    View:Render(parent, 211, "Leather Vest", detail, "Ask the guild")
+    local heads, cards = View:ChainHeads(), View:Steps()
+    eq(heads[2].title:GetText(), L["Vendor"], "titulo do topico")
+    eq(#cards, 3, "um cartao por origem")
+    check(cards[1].check:IsShown(), "quest concluida com a marca")
+    eq(select(2, cards[1].name:GetTextColor()), 0.82, "concluida em verde")
+    eq(cards[2].name:GetText(), "Mokvar", "cartao sem numero")
+    eq(select(3, cards[2].name:GetTextColor()), 1, "nome em branco")
+    has(View:Text(), string.format(L["Note: %s"], "Ask the guild"), "nota continua em texto no final")
+    -- Tooltip do espaco continua em texto de uma linha por origem
+    has(Joined(1009), string.format(L["Drop: %s"], "Risen Warrior (12%)"), "tooltip com a chance no nome")
+    check(not Joined(1009):find("Deliana", 1, true), "tooltip sem o vendedor da Alianca")
+    -- Questie instalado: o vendedor amigo so da Alianca tambem some
+    UseData(EmptyData)
+    FakeDataAddons()
+    local db = rawget(_G, "QuestieLoader"):ImportModule("QuestieDB")
+    local npcQuery = db.QueryNPCSingle
+    db.QueryNPCSingle = function(id, key)
+        if id == 500 and key == "friendlyToFaction" then return "A" end
+        return npcQuery(id, key)
+    end
+    Sources:Reset()
+    eq(Joined(1007), "", "vendedor do Questie da outra faccao oculto")
+    db.QueryNPCSingle = function(id, key)
+        if id == 500 and key == "friendlyToFaction" then return "AH" end
+        return npcQuery(id, key)
+    end
+    Sources:Reset()
+    has(Joined(1007), "Quartermaster Zigris", "amigo das duas faccoes aparece")
+    ns.GearSourceJournal:Reset()
+    Sources:Reset()
 end)
 
 test("gear: janela de profissao ensina os itens feitos (todas as receitas, aprendidas ou nao)", function()

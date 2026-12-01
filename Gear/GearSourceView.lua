@@ -2,14 +2,19 @@
 --  GearSourceView.lua
 --  Mostra, na coluna da direita do planejador, de onde vem o item do
 --  espaço selecionado (dados de GearItemSources:Detail):
---    - para cada dungeon (ForeverDungeonJournal): o nome em destaque e
+--    - para cada dungeon (ForeverDungeonJournal): o nome (fonte dos títulos) e
 --      "LV 58-60 · lugar"; embaixo uma linha por boss no estilo da lista
 --      do diário — retrato redondo com o nível num círculo, nome e RARE;
 --      trash com o ícone de trash e os mobs. Clicar abre o diário ali;
 --    - bosses da base embutida: o mesmo cartão com um ícone genérico, sem
 --      nível e sem clique (não há página do diário);
---    - o resto em texto: quests (com a chain), vendedores, drops, o que
---      foi aprendido jogando e a nota do jogador.
+--    - quests com chain: a quest em destaque, "Chain: 1 de 3 feitos" e um
+--      cartão por passo (feito em verde com a marca, o próximo em dourado
+--      com borda dourada, o resto em cinza; quem entrega embaixo);
+--    - tópicos (Quest, Vendedor, Drop, Drop do mundo, Baú/objeto,
+--      Fabricado, Saqueado): o título e um cartão por origem, no mesmo
+--      estilo (nome em branco, lugar/quem entrega/chance embaixo);
+--    - o resto em texto: o que não tem tópico e a nota do jogador.
 --  Sem interface própria de dados: recebe o pai e devolve a altura usada.
 -- ============================================================
 
@@ -24,7 +29,15 @@ local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local BOSS_ICON = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
 local GAP = 6
 
-local headers, rows, used = {}, {}, { headers = 0, rows = 0 }
+-- Chains: um cartão por passo (marca de feito, "N. nome" e quem entrega embaixo)
+local STEP_PAD, STEP_LEFT, CHECK = 6, 24, 14
+local DONE_ICON = "Interface\\RaidFrame\\ReadyCheck-Ready"
+local STEP_COLORS = {
+    done = { 0.25, 0.82, 0.25 }, next = { 1, 0.82, 0 }, todo = { 0.72, 0.72, 0.72 }, plain = { 1, 1, 1 },
+}
+
+local headers, rows, used = {}, {}, { headers = 0, rows = 0, chains = 0, steps = 0 }
+local chainHeads, steps = {}, {}
 local title, text
 
 local function Text(parent, font)
@@ -36,7 +49,8 @@ end
 local function Header(parent, index)
     local header = headers[index]
     if header then return header end
-    header = { name = Text(parent, "GameFontNormalLarge"), info = Text(parent, "GameFontDisableSmall") }
+    -- Mesma fonte dos títulos de chain e de tópico ("Vendedor", "Quest"...)
+    header = { name = Text(parent, "GameFontNormal"), info = Text(parent, "GameFontDisableSmall") }
     headers[index] = header
     return header
 end
@@ -117,6 +131,73 @@ local function FillRow(row, place, data)
     row:Show()
 end
 
+local function Measure(fs)
+    local height = ns.SafeCall(fs.GetStringHeight, fs)
+    return (type(height) == "number" and height > 0) and height or 14
+end
+
+local function ChainHead(parent, index)
+    local head = chainHeads[index]
+    if head then return head end
+    head = { title = Text(parent, "GameFontNormal"), summary = Text(parent, "GameFontDisableSmall") }
+    chainHeads[index] = head
+    return head
+end
+
+local function StepCard(parent, index)
+    local card = steps[index]
+    if card then return card end
+    card = CreateFrame("Frame", nil, parent)
+    -- Borda = textura cheia atrás; fundo escuro 1 px para dentro
+    card.border = card:CreateTexture(nil, "BACKGROUND")
+    card.border:SetAllPoints()
+    card.bg = card:CreateTexture(nil, "BORDER")
+    card.bg:SetPoint("TOPLEFT", 1, -1)
+    card.bg:SetPoint("BOTTOMRIGHT", -1, 1)
+    card.bg:SetColorTexture(0, 0, 0, 0.45)
+    card.check = card:CreateTexture(nil, "ARTWORK")
+    card.check:SetSize(CHECK, CHECK)
+    card.check:SetPoint("TOPLEFT", 5, -STEP_PAD)
+    card.check:SetTexture(DONE_ICON)
+    card.name = Text(card, "GameFontHighlight")
+    card.name:SetPoint("TOPLEFT", STEP_LEFT, -STEP_PAD)
+    card.giver = Text(card, "GameFontDisableSmall")
+    card.giver:SetPoint("TOPLEFT", card.name, "BOTTOMLEFT", 0, -2)
+    steps[index] = card
+    return card
+end
+
+--- Preenche o cartão (passo de chain ou item de tópico) e devolve a altura (o nome pode quebrar).
+--- step = { index (número, só em chain), name, giver (linha de baixo), done, next, plain (branco) }.
+local function FillStep(card, step, width)
+    local textWidth = width - STEP_LEFT - 6
+    card:SetWidth(width)
+    card.name:SetWidth(textWidth)
+    card.giver:SetWidth(textWidth)
+    card.name:SetText(step.index and (step.index .. ". " .. (step.name or "?")) or (step.name or "?"))
+    local color = STEP_COLORS[step.done and "done" or (step.next and "next" or (step.plain and "plain" or "todo"))]
+    card.name:SetTextColor(color[1], color[2], color[3])
+    if step.done then card.check:Show() else card.check:Hide() end
+    if step.next then
+        card.border:SetColorTexture(1, 0.82, 0, 0.9)
+    else
+        card.border:SetColorTexture(0.35, 0.35, 0.35, 0.6)
+    end
+    local height = Measure(card.name)
+    if step.giver and step.giver ~= "" then
+        card.giver:SetText(step.giver)
+        card.giver:Show()
+        height = height + 2 + Measure(card.giver)
+    else
+        card.giver:SetText("")
+        card.giver:Hide()
+    end
+    height = math.max(height, CHECK) + STEP_PAD * 2
+    card:SetHeight(height)
+    card:Show()
+    return height
+end
+
 --- Desenha a origem em `parent` (largura `width`). itemName = título; note = nota do jogador.
 --- detail = GearItemSources:Detail(id) ou nil (sem espaço selecionado: mostra `hint`).
 --- Devolve a altura ocupada.
@@ -128,7 +209,9 @@ function View:Render(parent, width, itemName, detail, note, hint)
     end
     for _, header in ipairs(headers) do header.name:Hide(); header.info:Hide() end
     for _, row in ipairs(rows) do row:Hide() end
-    used.headers, used.rows = 0, 0
+    for _, head in ipairs(chainHeads) do head.title:Hide(); head.summary:Hide() end
+    for _, card in ipairs(steps) do card:Hide() end
+    used.headers, used.rows, used.chains, used.steps = 0, 0, 0, 0
 
     local y = 0
     --- Põe a região na próxima posição. Texto: a largura vem antes da medida da altura
@@ -174,9 +257,41 @@ function View:Render(parent, width, itemName, detail, note, hint)
         y = y + 6 -- folga antes da próxima dungeon ou do texto
     end
 
+    -- Chains: título (a quest), resumo e um cartão por passo
+    local chains = detail.chains or {}
+    for _, chain in ipairs(chains) do
+        used.chains = used.chains + 1
+        local head = ChainHead(parent, used.chains)
+        head.title:SetText(chain.title or "")
+        Place(head.title, nil, 2)
+        head.summary:SetText(chain.summary or "")
+        Place(head.summary, nil, 6)
+        for _, step in ipairs(chain.steps) do
+            used.steps = used.steps + 1
+            local card = StepCard(parent, used.steps)
+            Place(card, FillStep(card, step, width), 4)
+        end
+        y = y + 6
+    end
+
+    -- Tópicos (Quest, Vendedor, Drop...): título e um cartão por origem, no estilo das chains
+    local topics = detail.topics or {}
+    for _, topic in ipairs(topics) do
+        used.chains = used.chains + 1
+        local head = ChainHead(parent, used.chains)
+        head.title:SetText(topic.title or "")
+        Place(head.title, nil, 4)
+        for _, entry in ipairs(topic.cards) do
+            used.steps = used.steps + 1
+            local card = StepCard(parent, used.steps)
+            Place(card, FillStep(card, entry, width), 4)
+        end
+        y = y + 6
+    end
+
     local lines = {}
     for _, line in ipairs(detail.lines) do lines[#lines + 1] = line end
-    if #detail.dungeons == 0 and #lines == 0 then
+    if #detail.dungeons == 0 and #chains == 0 and #topics == 0 and #lines == 0 then
         -- Ninguém sabe: com addon de dados, "desconhecida"; só com a base embutida, sugere o diário
         -- (raids e dungeons do Forever); sem nada, explica como ter as origens
         if detail.external then
@@ -211,3 +326,16 @@ function View:Headers()
 end
 
 function View:Text() return text and text:GetText() or "" end
+
+--- Cartões de passo e cabeçalhos de chain visíveis (para os testes).
+function View:Steps()
+    local out = {}
+    for i = 1, used.steps do out[#out + 1] = steps[i] end
+    return out
+end
+
+function View:ChainHeads()
+    local out = {}
+    for i = 1, used.chains do out[#out + 1] = chainHeads[i] end
+    return out
+end

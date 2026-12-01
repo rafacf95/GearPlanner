@@ -35,7 +35,8 @@ import zlib
 from collections import defaultdict
 
 MAX_NPCS = 6        # acima disso o item vira "drop do mundo (N criaturas)"
-MAX_LIST = 3        # objetos e vendedores guardados por item
+MAX_LIST = 3        # objetos guardados por item
+MAX_VENDORS = 8     # vendedores por item (o addon mostra os da facção do jogador)
 MAX_CHAIN = 40      # passos seguidos para trás numa chain
 MIN_WINDOWS = 10    # janelas de saque para mostrar a chance de drop
 GEAR_CLASSES = (2, 4)
@@ -44,7 +45,7 @@ RECIPE_PREFIX = re.compile(r"^(?:Plans|Pattern|Schematic|Formula|Recipe|Manual|D
 
 # Campos do QuestieDB (src/meta/*Meta.lua)
 ITEM = dict(name=1, npcDrops=2, objectDrops=3, questRewards=6, cls=12, subClass=13, vendors=14)
-NPC = dict(name=1, rank=6, zoneID=9)
+NPC = dict(name=1, rank=6, zoneID=9, friendly=13)
 QUEST = dict(name=1, startedBy=2, finishedBy=3, races=6, classes=7, preGroup=12, preSingle=13, nextInChain=22)
 OBJECT = dict(name=1)
 
@@ -285,7 +286,7 @@ class EGLink:
         self.encounters = {}
         self.quests = {}
         self.turnin, self.starter = {}, {}
-        self.npc_names, self.npc_class, self.npc_instance = {}, {}, {}
+        self.npc_names, self.npc_class, self.npc_instance, self.npc_side = {}, {}, {}, {}
         self.object_names = {}
         for build in builds:
             self._loot(self._load(build, "loot.json"))
@@ -370,6 +371,8 @@ class EGLink:
             nid = int(nid)
             if npc.get("name"):
                 self.npc_names.setdefault(nid, npc["name"])
+            if npc.get("side") in ("Alliance", "Horde"):
+                self.npc_side[nid] = npc["side"][0]
             for qid in npc.get("takes", {}) or {}:
                 self.turnin.setdefault(int(qid), nid)
             for qid in npc.get("offers", {}) or {}:
@@ -464,7 +467,7 @@ class Builder:
                 ("o", set(_ids(self.q_item(iid, "objectDrops"))), set(eg.item_objects.get(iid, ()))),
                 ("v", set(_ids(self.q_item(iid, "vendors"))), set(eg.item_vendors.get(iid, ())))):
             both = sorted(q_set & e_set) + sorted((q_set | e_set) - (q_set & e_set))
-            for ident in both[:MAX_LIST]:
+            for ident in both[:MAX_LIST if kind == "o" else MAX_VENDORS]:
                 tokens.append("%s%d%s" % (kind, ident, _tag(ident in q_set, ident in e_set)))
                 (self.object_ids if kind == "o" else self.npc_ids).add(ident)
         q_quests = set(_ids(self.q_item(iid, "questRewards")))
@@ -604,7 +607,11 @@ class Builder:
             # derruba 2+ equipáveis é boss (o trash divide o drop entre vários mobs)
             boss = rank == 3 or self.eg.npc_class.get(nid) == 3 or nid in self.boss_npcs \
                 or (zone in dungeons and self.sole_drops.get(nid, 0) >= 2)
-            rows[nid] = (name, zone or 0, 1 if boss else 0)
+            # Facção amiga: "A" ou "H" (só de uma); "" = das duas ou hostil (não filtra)
+            friendly = self.qdb.field("Npc", nid, NPC["friendly"]) if in_q else None
+            if friendly not in ("A", "H"):
+                friendly = self.eg.npc_side.get(nid, "") if not in_q else ""
+            rows[nid] = (name, zone or 0, 1 if boss else 0, friendly)
         return rows
 
     def object_rows(self):
@@ -693,10 +700,10 @@ def emit(out_dir, builder, qdb, eg):
 
     lines = ["D.npcs = {"]
     for nid in sorted(npcs):
-        name, zone, boss = npcs[nid]
-        lines.append("[%d]={%s,%d,%d}," % (nid, lua_str(name), zone, boss))
+        name, zone, boss, friendly = npcs[nid]
+        lines.append("[%d]={%s,%d,%d,%s}," % (nid, lua_str(name), zone, boss, lua_str(friendly)))
     lines.append("}\n")
-    put("Npcs.lua", "[npcID] = { nome, área (ID de AreaTable; 0 = ?), 1 se boss }", "\n".join(lines))
+    put("Npcs.lua", "[npcID] = { nome, área (ID de AreaTable; 0 = ?), 1 se boss, facção amiga (A/H/\"\") }", "\n".join(lines))
 
     lines = ["D.quests = {"]
     for qid in sorted(builder.quest_rows):
@@ -716,12 +723,10 @@ def emit(out_dir, builder, qdb, eg):
         sub, name = builder.recipes[rid]
         lines.append("[%d]={%d,%s}," % (rid, sub, lua_str(name or "")))
     lines.append("}\n")
-    used_zones = {z for (_, z, _) in npcs.values() if z}
+    # Só as dungeons: o nome das zonas abertas vem do cliente (C_Map.GetAreaInfo)
     lines.append("D.zones = {")
     for area in sorted(dungeons):
         lines.append("[%d]=%s," % (area, lua_str(dungeons[area])))
-    for area in sorted(used_zones - set(dungeons)):
-        pass  # zonas abertas: nome vem do cliente (C_Map.GetAreaInfo)
     lines.append("}\n")
     put("Places.lua", "Objetos, receitas ({ subclasse = profissão, nome }) e dungeons ([área] = nome).",
         "\n".join(lines))

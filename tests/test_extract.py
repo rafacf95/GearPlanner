@@ -85,8 +85,8 @@ def make_questie(folder):
     }
     entity("Item", items)
     npcs = {
-        1: ({1: "Boss One", 6: 1, 9: 10029}, {}),     # 10029 = apelido de 1581 (The Deadmines)
-        2: ({1: "Smith", 6: 0, 9: 12}, {}),
+        1: ({1: "Boss One", 6: 1, 9: 10029, 13: "AH"}, {}),     # 10029 = apelido de 1581 (The Deadmines)
+        2: ({1: "Smith", 6: 0, 9: 12, 13: "H"}, {}),
         4: ({1: "Quest Taker", 6: 0, 9: 12}, {}),
     }
     for n in range(21, 28):
@@ -154,7 +154,7 @@ def make_eglink(repo):
     put("1.60.1.100", "creature_details.enUS.json", {"creatures": {
         "3": {"name": "Forever Mob", "classification": 1}, "8": {"name": "Big Boss", "classification": 1}}})
     put("1.60.1.100", "object_details.enUS.json", {"objects": {"500": {"name": "Old Chest"}}})
-    put("1.60.1.100", "npcs.json", {"npcs": {"6": {"name": "Forever Giver", "takes": {"12": {}}},
+    put("1.60.1.100", "npcs.json", {"npcs": {"6": {"name": "Forever Giver", "side": "Alliance", "takes": {"12": {}}},
                                             "7": {"name": "Forever Starter", "offers": {"12": {}}}}})
     # Versão mais nova: o título novo vence
     put("1.60.1.200", "quests.enUS.json", {"quests": {
@@ -214,11 +214,13 @@ def run(verbose=False):
         check("item só do EG (quest + drop)", items[300] == "d3~e,q12~e", items[300])
         check("rolagem vira drop do boss", items[301] == "d8~e", items[301])
         # npcs: zona normalizada (apelido -> principal), boss pela regra da dungeon e pelo encontro
-        check("boss de dungeon (único a derrubar 2+)", tuple(npcs[1].values()) == ("Boss One", 1581, 1),
+        check("boss de dungeon (único a derrubar 2+)", tuple(npcs[1].values()) == ("Boss One", 1581, 1, ""),
               tuple(npcs[1].values()))
         check("boss do encontro do EG", npcs[8][3] == 1)
         check("zona pela instância do EG", npcs[3][2] == 2057, npcs[3][2])
         check("vendedor não é boss", npcs[2][3] == 0)
+        check("facção amiga do Questie (só uma)", npcs[2][4] == "H" and npcs[1][4] == "", (npcs[2][4], npcs[1][4]))
+        check("facção amiga do EG (side)", npcs[6][4] == "A", npcs[6][4])
         # quests: chain, quem recebe, máscaras, título mais novo e cadeia pelo nextQuestId
         q10 = tuple(quests[10].values())
         check("quest do Questie com chain e quem inicia", q10 == ("Quest Ten", 4, 178, 2, 9, 2), q10)
