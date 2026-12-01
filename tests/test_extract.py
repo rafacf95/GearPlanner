@@ -75,7 +75,7 @@ def make_questie(folder):
                 lines.append("## X-%s-%d-%d: %s" % (name, id_, idx, b64(value)))
 
     items = {
-        100: ({1: "Boss Blade", 12: 2, 13: 7}, {2: [1], 6: [10]}),
+        100: ({1: "Boss Blade", 9: 60, 12: 2, 13: 7}, {2: [1], 6: [10]}),
         105: ({1: "Boss Boots", 12: 4, 13: 2}, {2: [1]}),
         101: ({1: "Iron Helm", 12: 4, 13: 4}, {}),
         102: ({1: "Plans: Iron Helm", 12: 9, 13: 4}, {14: [2]}),
@@ -108,6 +108,9 @@ def make_questie(folder):
     lines.append("## X-l10n-ptBR-Npc-1: " + block[:half])      # valor em pedaços
     lines.append("## X-l10n-ptBR-Npc-2: " + block[half:])
     quest_ids = sorted(quests)
+    item_ids = sorted(items)
+    lines.append("## X-l10n-ptBR-Item: " + base64.b64encode(zlib.compress(cbor(
+        [[("Lâmina do Chefe" if i == 100 else None) for i in item_ids]]))).decode())
     lines.append("## X-l10n-ptBR-Quest: " + base64.b64encode(zlib.compress(cbor(
         [[("Missão Dez" if q == 10 else None) for q in quest_ids]]))).decode())
     os.makedirs(folder)
@@ -154,6 +157,8 @@ def make_eglink(repo):
     put("1.60.1.100", "creature_details.enUS.json", {"creatures": {
         "3": {"name": "Forever Mob", "classification": 1}, "8": {"name": "Big Boss", "classification": 1}}})
     put("1.60.1.100", "object_details.enUS.json", {"objects": {"500": {"name": "Old Chest"}}})
+    put("1.60.1.100", "item_hotfixes.enUS.json", {"items": {"300": {"status": "valid", "name": "Forever Ring"},
+                                                             "302": {"status": "invalid"}}})
     put("1.60.1.100", "npcs.json", {"npcs": {"6": {"name": "Forever Giver", "side": "Alliance", "takes": {"12": {}}},
                                             "7": {"name": "Forever Starter", "offers": {"12": {}}}}})
     # Versão mais nova: o título novo vence
@@ -172,7 +177,7 @@ def load_data(out_dir, locale):
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
     lua.execute('function GetLocale() return "%s" end' % locale)
     ns = lua.table()
-    for name in ("Data.lua", "Items.lua", "Npcs.lua", "Quests.lua", "Places.lua", "L10n_ptBR.lua"):
+    for name in ("Data.lua", "Items.lua", "Npcs.lua", "Quests.lua", "Places.lua", "Names.lua", "L10n_ptBR.lua"):
         with open(os.path.join(out_dir, name), encoding="utf-8") as fh:
             chunk = lua.execute("return function(src, ns) return assert(loadstring(src))('GearPlanner', ns) end")
             chunk(fh.read(), ns)
@@ -233,6 +238,13 @@ def run(verbose=False):
         # traduções: valor em pedaços e só no cliente ptBR
         check("tradução de NPC (pedaços)", D["l10n"]["npcs"][1] == "Chefe Um")
         check("tradução de quest", D["l10n"]["quests"][10] == "Missão Dez")
+        # pesquisa pelo nome: equipáveis do Questie (com nível), itens só do EG; receita/poção fora
+        names, levels = D["names"], D["levels"]
+        check("nome para pesquisa", names[100] == "Boss Blade" and levels[100] == 60, (names[100], levels[100]))
+        check("equipável sem origem também entra", names[101] == "Iron Helm")
+        check("item só do EG pelo nome do servidor", names[300] == "Forever Ring" and levels[300] is None)
+        check("receita e poção fora da pesquisa", names[102] is None and names[106] is None)
+        check("nome do item em ptBR", D["l10n"]["items"][100] == "Lâmina do Chefe")
         D_en = load_data(out, "enUS")
         check("sem traduções fora do ptBR", D_en["l10n"]["npcs"] is None)
         with open(os.path.join(out, "Items.lua"), encoding="utf-8") as fh:

@@ -12,7 +12,8 @@
 --  a opção da aba desligada, ou num cliente sem as abas laterais, numa
 --  janela própria (reserva).
 --  Como pôr um item: arrastar para o espaço; selecionar o espaço e dar
---  Shift+clique num link; ou digitar o ID / colar o link na caixa.
+--  Shift+clique num link; digitar o ID / colar o link na caixa; ou digitar
+--  o nome (ou parte) e escolher na janela de resultados ao lado (GearSearch).
 --  Dados e regras ficam em GearPlan/GearSlots/GearItems/GearOwnership;
 --  aqui só exibição e entrada do jogador. Redesenho coalescido.
 -- ============================================================
@@ -25,6 +26,7 @@ ns.GearWindow = Window
 
 local W, Skin = ns.Widgets, ns.Skin
 local Slots, Plan, Items, Ownership = ns.GearSlots, ns.GearPlan, ns.GearItems, ns.GearOwnership
+local Popup = ns.GearSearchPopup
 
 local CONTENT_W, CONTENT_H = 631, 464
 local LEFT_W = 398             -- largura da parte esquerda (como a da janela de personagem)
@@ -112,6 +114,34 @@ local REASONS = {
     end,
 }
 
+-- ----------------------------------------------------------------
+-- Pesquisa pelo nome (GearSearch + GearSearchPopup)
+-- ----------------------------------------------------------------
+
+local SEARCH_DELAY = 0.2 -- segundos depois da última tecla
+local searchToken = 0
+
+function Window:Search()
+    local text = input and input:GetText() or ""
+    if not ns.GearSearch:IsQuery(text) then
+        Popup:Hide()
+        return
+    end
+    local list, more = ns.GearSearch:Find(text, selected)
+    -- Ao lado do planejador, na altura da caixa
+    Popup:Show(list, more, { "TOPLEFT", content, "TOPRIGHT", 6, -104 }, function(id) Window:AddItem(id, selected) end)
+end
+
+local function QueueSearch()
+    searchToken = searchToken + 1
+    local token = searchToken
+    if C_Timer and C_Timer.After then
+        C_Timer.After(SEARCH_DELAY, function() if token == searchToken then Window:Search() end end)
+    else
+        Window:Search()
+    end
+end
+
 --- Põe no plano o item de `text` (ID ou link), no espaço `slotID` ou no escolhido pelo tipo.
 --- Devolve o espaço usado ou nil (e mostra o motivo).
 function Window:AddItem(text, slotID)
@@ -134,6 +164,7 @@ function Window:AddItem(text, slotID)
     local info = Items:Info(id, link)
     SetStatus(string.format(L["%s added to %s."], info.name or ("#" .. id), Slots:Get(slot).label))
     if input then input:SetText("") end
+    Popup:Hide()
     Select(nil)
     return slot
 end
@@ -497,14 +528,24 @@ local function BuildRight()
           { L["Rename"], function() Window:RenamePlan() end },
           { L["Delete"], function() Window:DeletePlan() end } }, -60)
 
-    local itemLabel = Skin.Text(content, L["Item ID or link:"], "GameFontNormal")
+    local itemLabel = Skin.Text(content, L["Item name, ID or link:"], "GameFontNormal")
     itemLabel:SetPoint("TOPLEFT", content, "TOPLEFT", RIGHT_X, -94)
     input = CreateFrame("EditBox", "GearPlannerItemInput", content, "InputBoxTemplate")
     input:SetSize(RIGHT_W - 78, 22)
     input:SetAutoFocus(false)
     input:SetPoint("TOPLEFT", content, "TOPLEFT", RIGHT_X + 6, -110)
-    input:SetScript("OnEnterPressed", function(self) Window:AddItem(self:GetText(), selected) end)
-    input:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    -- Nome (ou parte): resultados na janela ao lado; Enter escolhe o marcado, setas andam, Esc fecha
+    input:SetScript("OnTextChanged", function(_, userInput) if userInput then QueueSearch() end end)
+    input:SetScript("OnArrowPressed", function(_, key)
+        if key == "UP" then Popup:Move(-1) elseif key == "DOWN" then Popup:Move(1) end
+    end)
+    input:SetScript("OnEnterPressed", function(self)
+        if Popup:IsShown() and Popup:Pick() then return end
+        Window:AddItem(self:GetText(), selected)
+    end)
+    input:SetScript("OnEscapePressed", function(self)
+        if Popup:IsShown() then Popup:Hide() else self:ClearFocus() end
+    end)
     local add = W.Button(content, L["Add"], 70, function() Window:AddItem(input:GetText(), selected) end)
     add:SetPoint("TOPLEFT", content, "TOPLEFT", RIGHT_X + RIGHT_W - 70, -110)
 
@@ -541,7 +582,7 @@ local function BuildContent()
         TryOnPlan(true)
         Window:Refresh()
     end)
-    content:SetScript("OnHide", function() Select(nil); SetStatus("") end)
+    content:SetScript("OnHide", function() Select(nil); SetStatus(""); Popup:Hide() end)
 end
 
 -- ----------------------------------------------------------------

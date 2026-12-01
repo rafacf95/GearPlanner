@@ -44,7 +44,7 @@ RECIPE_CLASS = 9
 RECIPE_PREFIX = re.compile(r"^(?:Plans|Pattern|Schematic|Formula|Recipe|Manual|Design|Technique): (.+)$")
 
 # Campos do QuestieDB (src/meta/*Meta.lua)
-ITEM = dict(name=1, npcDrops=2, objectDrops=3, questRewards=6, cls=12, subClass=13, vendors=14)
+ITEM = dict(name=1, npcDrops=2, objectDrops=3, questRewards=6, itemLevel=9, cls=12, subClass=13, vendors=14)
 NPC = dict(name=1, rank=6, zoneID=9, friendly=13)
 QUEST = dict(name=1, startedBy=2, finishedBy=3, races=6, classes=7, preGroup=12, preSingle=13, nextInChain=22)
 OBJECT = dict(name=1)
@@ -288,6 +288,7 @@ class EGLink:
         self.turnin, self.starter = {}, {}
         self.npc_names, self.npc_class, self.npc_instance, self.npc_side = {}, {}, {}, {}
         self.object_names = {}
+        self.item_names = {}    # itens que o servidor mandou (item_hotfixes): nomes dos itens do Forever
         for build in builds:
             self._loot(self._load(build, "loot.json"))
             self._vendors(self._load(build, "vendors.json"))
@@ -304,6 +305,10 @@ class EGLink:
                     self.npc_names[int(nid)] = c["name"]
                 if "classification" in c:
                     self.npc_class[int(nid)] = c["classification"]
+            data = self._load(build, "item_hotfixes.enUS.json")
+            for iid, item in (data or {}).get("items", {}).items():
+                if item.get("status") == "valid" and item.get("name"):
+                    self.item_names[int(iid)] = item["name"]
             data = self._load(build, "object_details.enUS.json")
             for oid, o in (data or {}).get("objects", {}).items():
                 if o.get("name"):
@@ -497,8 +502,21 @@ class Builder:
                     by_name[name].append(iid)
             elif cls == RECIPE_CLASS:
                 recipes.append(iid)
-        # Itens que o Questie não conhece: entram se o EG souber a origem (o jogo filtra o que não é equipamento)
+        # Pesquisa pelo nome: todos os equipáveis do Questie (nome e nível) + os nomes que só o EG tem
+        # (itens do Forever; o addon filtra o que não é equipamento pelo tipo, que o jogo dá sem cache)
+        self.search_names, self.search_levels = {}, {}
+        for iid in gear:
+            name = qdb.field("Item", iid, ITEM["name"])
+            if isinstance(name, str) and name:
+                self.search_names[iid] = name
+                level = qdb.field("Item", iid, ITEM["itemLevel"])
+                if isinstance(level, int) and level > 0:
+                    self.search_levels[iid] = level
         known = set(qdb.ids("Item"))
+        for iid, name in eg.item_names.items():
+            if iid not in known:
+                self.search_names[iid] = name
+        # Itens que o Questie não conhece: entram se o EG souber a origem (o jogo filtra o que não é equipamento)
         for table in (eg.item_npcs, eg.item_objects, eg.item_encounters, eg.item_vendors):
             gear.update(i for i in table if i not in known)
         gear.update(i for i in self._eg_reward_items if i not in known)
@@ -684,7 +702,7 @@ def emit(out_dir, builder, qdb, eg):
 
     meta = ("ns.GearData = {{\n    version = {v},\n    questie = {q},\n    eglink = {e},\n"
             "    items = {{}}, npcs = {{}}, quests = {{}}, objects = {{}}, recipes = {{}}, zones = {{}},\n"
-            "    l10n = {{}},\n}}\n").format(
+            "    names = {{}}, levels = {{}}, l10n = {{}},\n}}\n").format(
         v=lua_str("%s / %s" % (qdb.version or "?", eg.builds[-1])), q=lua_str(qdb.version or "?"),
         e=lua_str(eg.builds[-1]))
     text = HEADER.format(file="Data/Data.lua", what="Cabeçalho da base embutida (versões das fontes).", **head)
@@ -731,10 +749,22 @@ def emit(out_dir, builder, qdb, eg):
     put("Places.lua", "Objetos, receitas ({ subclasse = profissão, nome }) e dungeons ([área] = nome).",
         "\n".join(lines))
 
+    lines = ["D.names = {"]
+    for iid in sorted(builder.search_names):
+        lines.append("[%d]=%s," % (iid, lua_str(builder.search_names[iid])))
+    lines.append("}\n")
+    lines.append("D.levels = {")
+    for iid in sorted(builder.search_levels):
+        lines.append("[%d]=%d," % (iid, builder.search_levels[iid]))
+    lines.append("}\n")
+    put("Names.lua", "Pesquisa pelo nome: [itemID] = nome em inglês (equipáveis do Questie + itens que só o EG\n"
+        "--  conhece) e [itemID] = nível do item.", "\n".join(lines))
+
     ptbr = dict(npcs=qdb.names("Npc", "ptBR"), quests=qdb.names("Quest", "ptBR"),
-                objects=qdb.names("Object", "ptBR"))
+                objects=qdb.names("Object", "ptBR"), items=qdb.names("Item", "ptBR"))
     lines = ["D.l10n = {"]
-    for key, ids in (("npcs", npcs), ("quests", builder.quest_rows), ("objects", objects)):
+    for key, ids in (("npcs", npcs), ("quests", builder.quest_rows), ("objects", objects),
+                     ("items", builder.search_names)):
         lines.append("%s = {" % key)
         for i in sorted(ids):
             name = ptbr[key].get(i)
@@ -742,7 +772,8 @@ def emit(out_dir, builder, qdb, eg):
                 lines.append("[%d]=%s," % (i, lua_str(name)))
         lines.append("},")
     lines.append("}\n")
-    put("L10n_ptBR.lua", "Nomes em português (do QuestieDB). Só carrega no cliente ptBR.",
+    put("L10n_ptBR.lua", "Nomes em português (do QuestieDB): NPCs, quests, objetos e itens (pesquisa).\n"
+        "--  Só carrega no cliente ptBR.",
         "\n".join(lines), prefix="if GetLocale() ~= \"ptBR\" then return end\n\n")
     return files, npcs, objects
 
@@ -767,8 +798,9 @@ def main(argv=None):
             counts[t[0]] += 1
     total = sum(os.path.getsize(os.path.join(args.out, f)) for f in files)
     print("QuestieDB %s | EG Link %d versões (%s..%s)" % (qdb.version, len(eg.builds), eg.builds[0], eg.builds[-1]))
-    print("itens: %d (receitas: %d) | npcs: %d | quests: %d | objetos: %d" % (
-        len(builder.items), len(builder.recipes), len(npcs), len(builder.quest_rows), len(objects)))
+    print("itens: %d (receitas: %d) | npcs: %d | quests: %d | objetos: %d | nomes para pesquisa: %d" % (
+        len(builder.items), len(builder.recipes), len(npcs), len(builder.quest_rows), len(objects),
+        len(builder.search_names)))
     print("origens: drop %d, drop do mundo %d, objeto %d, vendedor %d, quest %d, receita %d" % (
         counts["d"], counts["w"], counts["o"], counts["v"], counts["q"], counts["r"]))
     print("arquivos: %s | %.0f KB" % (", ".join(files), total / 1024.0))
