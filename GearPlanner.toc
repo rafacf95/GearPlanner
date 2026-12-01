@@ -59,3 +59,4 @@ Debug\DebugCharFrame.lua
 Debug\DebugData.lua
 Debug\DebugProfession.lua
 Debug\DebugSearch.lua
+Debug\DebugEnchant.lua

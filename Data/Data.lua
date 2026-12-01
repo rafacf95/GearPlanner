@@ -13,5 +13,6 @@ ns.GearData = {
     questie = "1.1.7",
     eglink = "1.60.1.71139",
     items = {}, npcs = {}, quests = {}, objects = {}, recipes = {}, zones = {},
-    containers = {}, names = {}, levels = {}, l10n = {},
+    containers = {}, names = {}, levels = {}, enchants = {}, enchantOptions = {},
+    enchantItems = {}, l10n = {},
 }

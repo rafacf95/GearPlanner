@@ -2715,7 +2715,20 @@ test("debug: /bis debug search testa nomes sem cache, varre a base e busca o tex
     UseData(EmptyData)
 end)
 
-for _, sub in ipairs({ "gear", "charframe", "data", "profession", "search" }) do
+test("debug: /bis debug enchant le o encantamento do link, a tooltip e os feiticos", function()
+    local inv = H.inv[5]
+    H.inv[5] = { id = 1003, enchant = 1888 }
+    local text = table.concat(ns.DebugEnchant:Report(), "\n")
+    has(text, "C_Spell.GetSpellDescription        MISSING", "API ausente marcada")
+    has(text, "chest (5): enchant 1888", "ID do encantamento no link equipado")
+    has(text, "head (1): enchant 0", "espaco sem encantamento")
+    has(text, "== Enchanting spells", "secao dos feiticos")
+    has(text, "== Items that enchant or teach", "secao dos itens")
+    check(not text:find("section error", 1, true), "secoes sem erro")
+    H.inv[5] = inv
+end)
+
+for _, sub in ipairs({ "gear", "charframe", "data", "profession", "search", "enchant" }) do
     test("debug: /bis debug " .. sub .. " gera o relatorio sem falhar", function()
         SlashCmdList.GEARPLANNER("debug " .. sub)
         local edit = H.find(function(o) return S(o).kind == "EditBox" and S(o).parent == GearPlannerTextWindowScroll end)
