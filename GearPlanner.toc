@@ -1,0 +1,47 @@
+## Interface: 16001
+## Title: Gear Planner
+## Notes: Plan your best in slot gear on the character window: plans per character, what you already own, where each item drops (dungeon boss, trash, quest chain, vendor) and stat totals. WoW Forever only.
+## Notes-ptBR: Planeje seu equipamento ideal (BiS) na janela de personagem: planos por personagem, o que você já tem, onde cada item cai (boss, trash, chain de quests, vendedor) e a soma de atributos. Somente WoW Forever.
+## Author: rafacf95
+## X-License: Custom
+## Version: @project-version@
+## SavedVariables: GearPlannerDB
+## OptionalDeps: Questie, ForeverDungeonJournal, WowUtilities
+## IconTexture: Interface\Icons\INV_Chest_Plate06
+
+Locales\Locales.lua
+Locales\ptBR.lua
+
+Core.lua
+Config.lua
+Migration.lua
+Commands.lua
+
+Items\ItemLevel.lua
+
+UI\Widgets.lua
+UI\Skin.lua
+UI\TextWindow.lua
+
+Gear\GearSlots.lua
+Gear\GearItems.lua
+Gear\GearPlan.lua
+Gear\GearOwnership.lua
+Gear\Sources\SourceJournal.lua
+Gear\Sources\SourceQuestie.lua
+Gear\Sources\SourceLearned.lua
+Gear\QuestChain.lua
+Gear\ItemSources.lua
+Gear\GearStats.lua
+Gear\GearPlanCode.lua
+Gear\GearSlotButton.lua
+Gear\GearSourceView.lua
+Gear\GearStatsPanel.lua
+Gear\GearTab.lua
+Gear\GearWindow.lua
+
+UI\Options.lua
+
+Debug\Debug.lua
+Debug\DebugGear.lua
+Debug\DebugCharFrame.lua
