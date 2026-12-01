@@ -62,13 +62,19 @@ local function Drops(db, npcs, out)
     for _, zone in ipairs(order) do out[#out + 1] = byZone[zone] end
 end
 
+--- Vendedores da facção do jogador (friendlyToFaction "A"/"H" = só de uma; "AH" ou nil = todos), até 3.
+local FACTION = { A = "Alliance", H = "Horde" }
 local function Vendors(db, npcs, out)
     if type(npcs) ~= "table" then return end
-    for i = 1, math.min(#npcs, 3) do
-        local name = Query(db, "QueryNPCSingle", npcs[i], "name")
-        if type(name) == "string" then
+    local mine, shown = ns.SafeCall(UnitFactionGroup, "player"), 0
+    for _, npc in ipairs(npcs) do
+        if shown >= 3 then break end
+        local name = Query(db, "QueryNPCSingle", npc, "name")
+        local faction = FACTION[Query(db, "QueryNPCSingle", npc, "friendlyToFaction") or ""]
+        if type(name) == "string" and not (faction and type(mine) == "string" and faction ~= mine) then
+            shown = shown + 1
             out[#out + 1] = { kind = "vendor", who = name,
-                place = ZoneName(Query(db, "QueryNPCSingle", npcs[i], "zoneID")) }
+                place = ZoneName(Query(db, "QueryNPCSingle", npc, "zoneID")) }
         end
     end
 end

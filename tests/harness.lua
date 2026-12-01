@@ -1600,7 +1600,7 @@ test("gear: pagina nas Opcoes do jogo (caixas gravam, travam desligado e /bis op
         if S(o).kind == "CheckButton" and S(o).parent == panel then boxes[#boxes + 1] = o end
         return false
     end)
-    eq(#boxes, 6, "seis opcoes")
+    eq(#boxes, 7, "sete opcoes (com a base embutida)")
     check(boxes[1]:GetChecked(), "ligado marcado")
     boxes[1]:SetChecked(false)
     H.script(boxes[1], "OnClick")
@@ -1616,6 +1616,18 @@ end)
 
 -- ----- Planejador: de onde vem cada item -----
 local Sources = ns.GearItemSources
+
+-- Base embutida: os testes de origem usam uma base vazia (os IDs de teste podem existir na real);
+-- os testes da base trocam por uma falsa ou pela real e voltam para a vazia.
+local RealData = ns.GearData
+local EmptyData = { items = {}, npcs = {}, quests = {}, objects = {}, recipes = {}, zones = {}, l10n = {} }
+local function UseData(data)
+    ns.GearData = data
+    ns.GearSourceBuiltin:Reset()
+    ns.GearQuestChain:Reset()
+    Sources:Reset()
+end
+UseData(EmptyData)
 
 --- Addons de dados falsos: ForeverDungeonJournal e Questie.
 local function FakeDataAddons()
@@ -1866,10 +1878,12 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     eq(rows[1].portrait:GetTexture(), "trash-icon", "icone de trash")
     H.script(rows[1], "OnClick")
     eq(opened.index, 2, "abre no trash")
-    -- Quest: texto embaixo (sem cartao)
+    -- Quest sem chain: topico "Quest" com um cartao (sem cartao de boss)
     H.script(parts.buttons[13], "OnClick", "LeftButton")
-    eq(#View:Rows(), 0, "quest nao vira cartao")
-    has(View:Text(), "For The Horde!", "quest em texto")
+    eq(#View:Rows(), 0, "quest nao vira cartao de boss")
+    eq(View:ChainHeads()[1].title:GetText(), L["Quest"], "topico Quest")
+    eq(View:Steps()[1].name:GetText(), "For The Horde!", "cartao da quest")
+    eq(View:Steps()[1].giver:GetText(), "Thrall, Orgrimmar", "quem entrega embaixo")
     -- Nota pelo popup: aparece na tooltip e na coluna
     GearWindow:EditNote(13)
     H.popup.editBox:SetText("  Ask the guild  ")
@@ -1892,10 +1906,122 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     ns.GearSourceJournal:Reset()
     Sources:Reset()
     GearWindow:Refresh()
+    has(View:Text(), L["Unknown source. The ForeverDungeonJournal addon may know it (raids and Forever dungeons)."],
+        "so com a base embutida: sugere o diario")
+    ns.Config:Set("gear.sourceBuiltin", false)
+    GearWindow:Refresh()
     has(View:Text(), L["Install the Dungeon Journal or Questie addon to see where items come from. Items you loot or get from quests will also show here as you play."], "dica sem addons")
+    ns.Config:Set("gear.sourceBuiltin", true)
     GearWindow:Hide()
     ns.GearSourceJournal:Reset()
     Sources:Reset()
+end)
+
+--- Base embutida falsa (mesmo formato de Data/*.lua).
+local function FakeBuiltin()
+    UseData({
+        items = {
+            [1001] = "d1853:12.5,v500",
+            [1003] = "d10486,d10408~e",
+            [1005] = "q7000",
+            [1006] = "w9",
+            [1007] = "o70~e",
+            [1011] = "q6000~q",
+            [1012] = "r2000",
+            [2000] = "d1853~q,v500",
+        },
+        npcs = {
+            [1853] = { "Darkmaster Gandling", 2057, 1 },
+            [10486] = { "Risen Warrior", 2057, 0 },
+            [10408] = { "Rockwing Gargoyle", 2017, 0 },
+            [500] = { "Quartermaster Zigris", 2017, 0 },
+            [9000] = { "Thrall", 0, 0 },
+            [9001] = { "Rexxar", 0, 0 },
+        },
+        quests = {
+            [6000] = { "Final Step", 9000, 0, 0, 5999, 9001 },
+            [5999] = { "First Step", 0, 0, 0, 0, 9001 },
+            [7000] = { "Alliance Only", 0, 77, 0, 0, 0 },
+        },
+        objects = { [70] = "Old Chest" },
+        recipes = { [2000] = { 4, "Plans: Short Sword" } },
+        zones = { [2057] = "Scholomance" },
+        l10n = { npcs = { [1853] = "Mestre Gandling" } },
+    })
+end
+
+test("gear: origem pela base embutida, sem addons de dados", function()
+    FakeDataAddons() -- C_Map, raça e os addons falsos...
+    set("ForeverDungeonJournal_NS", nil) -- ...mas sem os addons
+    set("QuestieLoader", nil)
+    set("GetItemSubClassInfo", function(class, sub) if class == 9 and sub == 4 then return "Blacksmithing" end end)
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function() return false end })
+    ns.GearSourceJournal:Reset()
+    FakeBuiltin()
+    local gandling = string.format(L["%s — %s"], "Scholomance", "Mestre Gandling (12.5%)")
+    local zigris = string.format(L["Vendor: %s"], "Quartermaster Zigris") .. " (Stratholme)"
+    eq(Joined(1001), gandling .. " | " .. zigris, "boss na dungeon com chance e nome traduzido, vendedor com zona")
+    eq(Joined(1003), string.format(L["Drop: %s"], "Risen Warrior") .. " (Scholomance) | "
+        .. string.format(L["Drop: %s"], "Rockwing Gargoyle") .. " (Stratholme)", "drop comum agrupado por zona")
+    eq(Joined(1005), "", "quest de outra faccao oculta")
+    eq(Joined(1006), string.format(L["World drop (%d creatures)"], 9), "drop do mundo")
+    eq(Joined(1007), string.format(L["Container: %s"], "Old Chest"), "objeto")
+    eq(Joined(1011), string.format(L["Quest: %s"], "Final Step") .. " (Thrall) |    "
+        .. string.format(L["Chain: %d of %d done — next: %s"], 0, 2, "First Step") .. " (Rexxar)", "quest e chain pela base")
+    eq(Joined(1012), string.format(L["Crafted (%s): %s"], "Blacksmithing", "Plans: Short Sword") .. " — "
+        .. gandling:gsub(" %(12%.5%%%)", "") .. "; " .. zigris, "crafting com a origem da receita")
+    -- Cartao de boss sem retrato do diario, sem nivel e sem clique
+    local detail = Sources:Detail(1001)
+    eq(#detail.dungeons, 1, "uma dungeon")
+    eq(detail.dungeons[1].place, "Scholomance", "dungeon da base")
+    local row = detail.dungeons[1].rows[1]
+    check(row and row.builtin and row.name == "Mestre Gandling (12.5%)", "linha do boss da base")
+    local parent = CreateFrame("Frame", nil, UIParent)
+    ns.GearSourceView:Render(parent, 220, "Helm of Testing", detail)
+    local card = ns.GearSourceView:Rows()[1]
+    eq(card.portrait:GetTexture(), "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", "icone generico")
+    eq(card.level:GetText(), "", "sem nivel")
+    H.script(card, "OnClick") -- nao abre nada nem da erro
+    H.script(card, "OnEnter")
+    check(not table.concat(S(GameTooltip).lines, "\n"):find(L["Click to open it in the Dungeon Journal."], 1, true),
+        "sem a dica de abrir o diario")
+    -- Opcao desligada
+    ns.Config:Set("gear.sourceBuiltin", false)
+    eq(Joined(1001), "", "base desligada")
+    eq(#Sources:Lines(1011), 0, "sem quest nem chain pela base")
+    ns.Config:Set("gear.sourceBuiltin", true)
+    UseData(EmptyData)
+end)
+
+test("gear: base embutida com os addons: diario e Questie primeiro, sem repetir", function()
+    FakeDataAddons()
+    FakeBuiltin()
+    local text = Joined(1001)
+    local _, count = text:gsub("Gandling", "")
+    eq(count, 1, "Gandling uma vez so (o diario cobre o boss da base)")
+    has(text, string.format(L["%s — %s"], "Scholomance", "Darkmaster Gandling"), "o do diario")
+    has(text, string.format(L["Vendor: %s"], "Quartermaster Zigris"), "o vendedor que so a base tem")
+    eq(#Sources:Detail(1001).dungeons[1].rows, 1, "um cartao (o do diario)")
+    -- Questie instalado: a base pula o que e so do Questie (~q) e mantem o resto
+    eq(Joined(1011), "", "quest so do Questie fica com o Questie")
+    eq(Joined(1007), string.format(L["Vendor: %s"], "Quartermaster Zigris") .. " (Stratholme) | "
+        .. string.format(L["Container: %s"], "Old Chest"), "vendedor do Questie e o objeto que so o EG tem")
+    UseData(EmptyData)
+    ns.GearSourceJournal:Reset()
+end)
+
+test("gear: base embutida real (Data/) carrega e responde", function()
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    set("C_Map", nil)
+    ns.GearSourceJournal:Reset()
+    UseData(RealData)
+    check(type(RealData) == "table" and type(RealData.version) == "string", "cabecalho da base")
+    has(Joined(5191), string.format(L["%s — %s"], "The Deadmines", "Edwin VanCleef"), "Cruel Barb: boss das Minas Mortas")
+    has(Joined(12640), "Plans: Lionheart Helm", "Lionheart Helm: feito pela receita")
+    check(#ns.GearSourceView:Rows() >= 0 and Sources:Detail(5191).dungeons[1] ~= nil, "cartao do boss real")
+    UseData(EmptyData)
 end)
 
 -- ----- Planejador: atributos e exportar/importar -----
@@ -1946,6 +2072,25 @@ test("gear: soma dos atributos do plano e diferenca para o equipado", function()
     eq(lines[2].value, "3 |cffff5050(-5)|r", "perda em vermelho")
     eq(lines[#lines].label, L["Weapon damage per second"], "dps no fim")
     eq(lines[#lines].value, "50.5 |cff40d040(+50.5)|r", "dps com uma casa")
+    -- Linhas e rodape dentro da rolagem; o rodape fica depois da ultima linha (nao por cima)
+    local parts = ns.GearStatsPanel:Parts()
+    eq(S(parts.scroll).kind, "ScrollFrame", "painel com rolagem")
+    local lastRow = parts.rows[#lines]
+    eq(S(lastRow.label).parent, parts.content, "linha dentro da rolagem")
+    eq(S(parts.footer).parent, parts.content, "rodape dentro da rolagem")
+    local _, _, _, _, rowY = lastRow.label:GetPoint(1)
+    local _, _, _, _, footerY = parts.footer:GetPoint(1)
+    check(footerY < rowY - 14, "rodape abaixo da ultima linha")
+    check(parts.content:GetHeight() > -footerY, "altura da rolagem inclui o rodape")
+    -- Muitos atributos: todos entram (a rolagem cuida da altura)
+    local many = {}
+    for i = 1, 25 do many[i] = { label = "Stat " .. i, plan = i, delta = 0 } end
+    local rowsFn = ns.GearStats.Rows
+    ns.GearStats.Rows = function() return many, { plan = 0, equipped = 0, delta = 0 } end
+    ns.GearStatsPanel:Refresh()
+    eq(#ns.GearStatsPanel:Lines(), 25, "sem corte de linhas")
+    ns.GearStats.Rows = rowsFn
+    ns.GearStatsPanel:Refresh()
     -- Plano vazio
     GearPlan:Clear(1); GearPlan:Clear(5); GearPlan:Clear(16)
     ns.GearStatsPanel:Refresh()
@@ -2186,7 +2331,185 @@ test("addon: nenhum frame ouve COMBAT_LOG_EVENT_UNFILTERED (acao protegida no Fo
     end
 end)
 
-for _, sub in ipairs({ "gear", "charframe" }) do
+test("gear: chain na coluna da direita em cartoes, um por passo", function()
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    ns.GearSourceJournal:Reset()
+    FakeBuiltin()
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return id == 5999 end })
+    local detail = Sources:Detail(1011)
+    eq(#detail.chains, 1, "uma chain")
+    eq(#detail.lines, 0, "a quest com chain sai do texto")
+    local chain = detail.chains[1]
+    eq(chain.title, string.format(L["Quest: %s"], "Final Step") .. " (Thrall)", "titulo = a quest")
+    eq(chain.summary, string.format(L["Chain: %d of %d done"], 1, 2), "resumo")
+    check(chain.steps[1].done and not chain.steps[1].next, "passo 1 feito")
+    check(chain.steps[2].next and not chain.steps[2].done, "passo 2 e o proximo")
+    local View = ns.GearSourceView
+    local parent = CreateFrame("Frame", nil, UIParent)
+    View:Render(parent, 211, "Short Sword", detail)
+    eq(View:ChainHeads()[1].title:GetText(), chain.title, "titulo desenhado")
+    local cards = View:Steps()
+    eq(#cards, 2, "um cartao por passo")
+    eq(cards[1].name:GetText(), "1. First Step", "numero e nome")
+    eq(cards[1].giver:GetText(), "Rexxar", "quem entrega embaixo")
+    check(cards[1].check:IsShown(), "marca de feito")
+    eq(select(2, cards[1].name:GetTextColor()), 0.82, "feito em verde")
+    check(not cards[2].check:IsShown(), "proximo sem marca")
+    eq(select(3, cards[2].name:GetTextColor()), 0, "proximo em dourado")
+    local _, _, _, _, y1 = cards[1]:GetPoint(1)
+    local _, _, _, _, y2 = cards[2]:GetPoint(1)
+    check(y2 < y1, "segundo cartao abaixo do primeiro")
+    -- Nome longo quebra em duas linhas: o cartao cresce
+    local short = cards[1]:GetHeight()
+    View:Render(parent, 211, "Short Sword", { dungeons = {}, lines = {}, chains = { { title = "Q", summary = "S",
+        steps = { { index = 1, name = string.rep("Long Name ", 6), giver = "Rexxar", next = true } } } } })
+    check(View:Steps()[1]:GetHeight() > short, "cartao mais alto com nome em duas linhas")
+    -- Tudo feito
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function() return true end })
+    eq(Sources:Detail(1011).chains[1].summary, string.format(L["Chain complete (%d steps)"], 2), "chain completa")
+    -- Sem a opcao de chains: a quest vai para o topico Quest
+    ns.Config:Set("gear.showChains", false)
+    detail = Sources:Detail(1011)
+    eq(#detail.chains, 0, "sem chain")
+    eq(detail.topics[1].title, L["Quest"], "topico Quest")
+    eq(detail.topics[1].cards[1].name, "Final Step", "cartao da quest")
+    ns.Config:Set("gear.showChains", true)
+    UseData(EmptyData)
+end)
+
+test("gear: origem por topicos em cartoes (quest, vendedor, drop) e sem a outra faccao", function()
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    set("C_Map", { GetAreaInfo = function(id)
+        return ({ [2057] = "Scholomance", [2017] = "Stratholme", [1637] = "Orgrimmar", [1537] = "Ironforge" })[id]
+    end })
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return id == 7001 end })
+    ns.GearSourceJournal:Reset()
+    FakeBuiltin()
+    local D = ns.GearData
+    D.items[1009] = "v501,v502,d10486:12,q7001"
+    D.npcs[501] = { "Deliana", 1537, 0, "A" } -- Ironforge: so da Alianca
+    D.npcs[502] = { "Mokvar", 1637, 0, "H" }
+    D.quests[7001] = { "Simple Quest", 9000, 0, 0, 0, 0 }
+    ns.GearSourceBuiltin:Reset()
+    Sources:Reset()
+    local detail = Sources:Detail(1009)
+    local titles = {}
+    for _, topic in ipairs(detail.topics) do titles[#titles + 1] = topic.title end
+    eq(table.concat(titles, ","), table.concat({ L["Quest"], L["Vendor"], L["Drop"] }, ","), "topicos na ordem")
+    local quest, vendor, drop = detail.topics[1].cards[1], detail.topics[2].cards, detail.topics[3].cards[1]
+    check(quest.name == "Simple Quest" and quest.giver == "Thrall" and quest.done, "quest concluida com quem entrega")
+    eq(#vendor, 1, "vendedor da Alianca fora")
+    check(vendor[1].name == "Mokvar" and vendor[1].giver == "Orgrimmar", "vendedor da Horda com o lugar")
+    check(drop.name == "Risen Warrior" and drop.giver == "Scholomance  ·  12%", "drop: lugar e chance embaixo")
+    eq(#detail.lines, 0, "nada em texto")
+    -- Desenho: titulo do topico + cartoes brancos; a quest concluida em verde com a marca
+    local View = ns.GearSourceView
+    local parent = CreateFrame("Frame", nil, UIParent)
+    View:Render(parent, 211, "Leather Vest", detail, "Ask the guild")
+    local heads, cards = View:ChainHeads(), View:Steps()
+    eq(heads[2].title:GetText(), L["Vendor"], "titulo do topico")
+    eq(#cards, 3, "um cartao por origem")
+    check(cards[1].check:IsShown(), "quest concluida com a marca")
+    eq(select(2, cards[1].name:GetTextColor()), 0.82, "concluida em verde")
+    eq(cards[2].name:GetText(), "Mokvar", "cartao sem numero")
+    eq(select(3, cards[2].name:GetTextColor()), 1, "nome em branco")
+    has(View:Text(), string.format(L["Note: %s"], "Ask the guild"), "nota continua em texto no final")
+    -- Tooltip do espaco continua em texto de uma linha por origem
+    has(Joined(1009), string.format(L["Drop: %s"], "Risen Warrior (12%)"), "tooltip com a chance no nome")
+    check(not Joined(1009):find("Deliana", 1, true), "tooltip sem o vendedor da Alianca")
+    -- Questie instalado: o vendedor amigo so da Alianca tambem some
+    UseData(EmptyData)
+    FakeDataAddons()
+    local db = rawget(_G, "QuestieLoader"):ImportModule("QuestieDB")
+    local npcQuery = db.QueryNPCSingle
+    db.QueryNPCSingle = function(id, key)
+        if id == 500 and key == "friendlyToFaction" then return "A" end
+        return npcQuery(id, key)
+    end
+    Sources:Reset()
+    eq(Joined(1007), "", "vendedor do Questie da outra faccao oculto")
+    db.QueryNPCSingle = function(id, key)
+        if id == 500 and key == "friendlyToFaction" then return "AH" end
+        return npcQuery(id, key)
+    end
+    Sources:Reset()
+    has(Joined(1007), "Quartermaster Zigris", "amigo das duas faccoes aparece")
+    ns.GearSourceJournal:Reset()
+    Sources:Reset()
+end)
+
+test("gear: janela de profissao ensina os itens feitos (todas as receitas, aprendidas ou nao)", function()
+    ns.db.gearLearned = nil
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    ns.GearSourceJournal:Reset()
+    FakeBuiltin()
+    local ready = false
+    local outputs = { [501] = 1003, [502] = 1012, [503] = 1002 } -- 1002 = pocao (nao entra)
+    set("C_TradeSkillUI", {
+        IsTradeSkillReady = function() return ready end,
+        GetBaseProfessionInfo = function() return { professionName = "Tailoring", professionID = 197 } end,
+        GetAllRecipeIDs = function() return { 501, 502, 503 } end,
+        GetRecipeOutputItemData = function(id) return { itemID = outputs[id] } end,
+    })
+    H.fire("TRADE_SKILL_SHOW")
+    H.advance(1.1)
+    eq(ns.db.gearLearned, nil, "janela ainda carregando: nada")
+    ready = true
+    H.fire("TRADE_SKILL_LIST_UPDATE")
+    H.fire("TRADE_SKILL_LIST_UPDATE") -- agrupado
+    H.advance(1.1)
+    eq(ns.db.gearLearned[1003].craft.profession, "Tailoring", "item feito guardado")
+    eq(ns.db.gearLearned[1003].craft.recipe, 501, "com a receita")
+    eq(ns.db.gearLearned[1002], nil, "pocao nao e guardada")
+    has(Joined(1003), string.format(L["Crafted (%s)"], "Tailoring"), "origem: feito pela profissao")
+    -- O item que a base ja sabe pela receita: so a linha da receita
+    local text = Joined(1012)
+    has(text, "Plans: Short Sword", "a receita da base")
+    check(not text:find(string.format(L["Crafted (%s)"], "Tailoring"), 1, true), "sem repetir o aprendido")
+    ns.db.gearLearned = nil
+    UseData(EmptyData)
+end)
+
+test("debug: /bis debug data mostra a base, as fontes e a origem dos itens pedidos", function()
+    FakeDataAddons()
+    FakeBuiltin()
+    local ids = ns.DebugData:Parse("1001 |cnIQ3:|Hitem:1012::::|h[Short Sword]|h|r 1001")
+    eq(#ids, 2, "ids sem repetir, link do Forever")
+    eq(ids[1] .. "," .. ids[2], "1012,1001", "id do link primeiro, depois os numeros")
+    local text = table.concat(ns.DebugData:Report(ids), "\n")
+    has(text, "== Built-in data ==", "secao da base")
+    has(text, "items 8 | npcs 6 | quests 3", "contagens")
+    has(text, "builtin  true | true", "fonte embutida ativa")
+    has(text, "built-in raw: d1853:12.5,v500", "texto bruto da base")
+    has(text, "journal: boss place=Scholomance who=Darkmaster Gandling", "o que o diario devolve")
+    has(text, "builtin: craft", "crafting na base")
+    has(text, "  > ", "linhas finais")
+    check(not text:find("error", 1, true), "sem erro")
+    UseData(EmptyData)
+    ns.GearSourceJournal:Reset()
+end)
+
+test("debug: /bis debug profession le a janela de profissao (API antiga)", function()
+    set("GetTradeSkillLine", function() return "Blacksmithing", 300, 300 end)
+    set("GetNumTradeSkills", function() return 2 end)
+    set("GetTradeSkillInfo", function(i) if i == 1 then return "Armor", "header" end return "Lionheart Helm", "optimal" end)
+    set("GetTradeSkillItemLink", function(i) if i == 2 then return H.link(1001) end end)
+    local text = table.concat(ns.DebugProfession:Report(), "\n")
+    has(text, "GetNumTradeSkills                        yes", "API antiga presente")
+    has(text, "GetTradeSkillLine: Blacksmithing | 300 | 300", "profissao aberta")
+    has(text, "2 info: Lionheart Helm | optimal", "receita")
+    has(text, "Helm of Testing", "item feito")
+    has(text, "C_TradeSkillUI.GetAllRecipeIDs           MISSING", "API nova ausente")
+    check(not text:find("section error", 1, true), "secoes sem erro")
+end)
+
+for _, sub in ipairs({ "gear", "charframe", "data", "profession" }) do
     test("debug: /bis debug " .. sub .. " gera o relatorio sem falhar", function()
         SlashCmdList.GEARPLANNER("debug " .. sub)
         local edit = H.find(function(o) return S(o).kind == "EditBox" and S(o).parent == GearPlannerTextWindowScroll end)

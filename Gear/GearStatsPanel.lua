@@ -4,6 +4,8 @@
 --  plano ganha, vermelho = perde), mais o dano por segundo das armas.
 --  Mostrado na coluna da direita do planejador, no lugar dos detalhes do
 --  espaço (o botão "Atributos" alterna). Os números vêm de GearStats.
+--  Título fixo no topo; as linhas e o rodapé ficam numa área com rolagem
+--  (antes o rodapé, preso no fundo, ficava por cima das últimas linhas).
 -- ============================================================
 
 local _, ns = ...
@@ -12,8 +14,9 @@ local L = ns.L
 local Panel = {}
 ns.GearStatsPanel = Panel
 
-local ROW_HEIGHT, MAX_ROWS = 15, 14
-local panel, title, rows, footer = nil, nil, {}, nil
+local ROW_HEIGHT, TITLE_HEIGHT, SCROLLBAR, FOOTER_GAP = 15, 22, 18, 8
+local DEFAULT_WIDTH = 200
+local panel, title, rows, footer, scroll, content = nil, nil, {}, nil, nil, nil
 
 local function Number(value, decimals)
     if decimals then return string.format("%." .. decimals .. "f", value) end
@@ -31,11 +34,11 @@ end
 local function Row(index)
     if rows[index] then return rows[index] end
     local row = {}
-    row.label = ns.Skin.Text(panel, "", "GameFontNormalSmall")
-    row.label:SetPoint("TOPLEFT", 0, -22 - (index - 1) * ROW_HEIGHT)
+    row.label = ns.Skin.Text(content, "", "GameFontNormalSmall")
+    row.label:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
     row.label:SetJustifyH("LEFT")
-    row.value = ns.Skin.Text(panel, "", "GameFontHighlightSmall")
-    row.value:SetPoint("TOPRIGHT", 0, -22 - (index - 1) * ROW_HEIGHT)
+    row.value = ns.Skin.Text(content, "", "GameFontHighlightSmall")
+    row.value:SetPoint("TOPRIGHT", 0, -(index - 1) * ROW_HEIGHT)
     row.value:SetJustifyH("RIGHT")
     rows[index] = row
     return row
@@ -47,19 +50,24 @@ local function Build(area)
     panel:SetAllPoints(area)
     title = ns.Skin.Text(panel, L["Plan stats"], "GameFontNormal")
     title:SetPoint("TOPLEFT", 0, 0)
-    footer = ns.Skin.Text(panel, L["Item stats only: no enchants or set bonuses. In brackets: difference to what you have equipped."], "GameFontDisableSmall")
-    footer:SetPoint("BOTTOMLEFT", 0, 0)
-    footer:SetPoint("RIGHT", panel, "RIGHT", 0, 0)
+    local width = ns.SafeCall(area.GetWidth, area)
+    width = (type(width) == "number" and width > SCROLLBAR) and (width - SCROLLBAR) or DEFAULT_WIDTH
+    scroll, content = ns.Skin.Scroll(panel, width)
+    scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -TITLE_HEIGHT)
+    scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -SCROLLBAR, 0)
+    footer = ns.Skin.Text(content, L["Item stats only: no enchants or set bonuses. In brackets: difference to what you have equipped."], "GameFontDisableSmall")
     footer:SetJustifyH("LEFT")
     panel:Hide()
 end
 
 function Panel:Refresh()
     if not (panel and panel:IsShown()) then return end
+    -- Largura real da rolagem (a janela já tem tamanho quando o painel aparece)
+    local width = ns.SafeCall(scroll.GetWidth, scroll)
+    if type(width) == "number" and width > 0 then content:SetWidth(width) end
     local list, dps = ns.GearStats:Rows()
     local index = 0
     for _, entry in ipairs(list) do
-        if index >= MAX_ROWS then break end
         index = index + 1
         local row = Row(index)
         row.label:SetText(entry.label)
@@ -78,6 +86,13 @@ function Panel:Refresh()
         row.value:SetText("")
     end
     for i = index + 1, #rows do rows[i].label:SetText(""); rows[i].value:SetText("") end
+    -- Rodapé logo depois da última linha, dentro da rolagem
+    local footerY = index * ROW_HEIGHT + FOOTER_GAP
+    footer:ClearAllPoints()
+    footer:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -footerY)
+    footer:SetWidth(ns.SafeCall(content.GetWidth, content) or DEFAULT_WIDTH)
+    local footerHeight = ns.SafeCall(footer.GetStringHeight, footer)
+    content:SetHeight(footerY + ((type(footerHeight) == "number" and footerHeight > 0) and footerHeight or 28) + 4)
 end
 
 --- Mostra/esconde o painel dentro de `area` (montado na primeira vez).
@@ -88,6 +103,9 @@ end
 
 function Panel:IsShown() return panel ~= nil and panel:IsShown() end
 function Panel:Hide() if panel then panel:Hide() end end
+
+--- Partes (para os testes).
+function Panel:Parts() return { scroll = scroll, content = content, footer = footer, rows = rows } end
 
 --- Linhas visíveis (para os testes): { { label, value } }.
 function Panel:Lines()

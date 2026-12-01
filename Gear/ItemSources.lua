@@ -1,8 +1,8 @@
 -- ============================================================
 --  ItemSources.lua
 --  De onde vem um item: junta as fontes (Strategy), na ordem de
---  confiança: ForeverDungeonJournal, Questie, o que foi aprendido
---  jogando. Cada uma liga/desliga por opção (gear.source*).
+--  confiança: ForeverDungeonJournal, Questie, a base embutida (Data/) e o
+--  que foi aprendido jogando. Cada uma liga/desliga por opção (gear.source*).
 --  Regras ao juntar:
 --  - quests de outra facção/classe ficam de fora;
 --  - bosses da mesma página viram uma linha ("Dungeon — A, B, C");
@@ -25,6 +25,7 @@ local DONE_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Ready:0|t"
 local PROVIDERS = {
     { option = "gear.sourceJournal", source = ns.GearSourceJournal },
     { option = "gear.sourceQuestie", source = ns.GearSourceQuestie },
+    { option = "gear.sourceBuiltin", source = ns.GearSourceBuiltin },
     { option = "gear.sourceLearned", source = ns.GearSourceLearned },
 }
 
@@ -59,6 +60,7 @@ end
 
 local function Merge(list)
     local out, quests, npcIDs, names, bosses = {}, {}, {}, {}, {}
+    local crafted = false -- a receita (base) vence o "feito por" aprendido na janela de profissão
     local function Cover(id, name)
         if id then npcIDs[id] = true end
         if type(name) == "string" then names[name:lower()] = true end
@@ -68,19 +70,24 @@ local function Merge(list)
     end
     for _, entry in ipairs(list) do
         if entry.kind == "boss" then
-            local group = bosses[entry.place]
-            if not group then
-                group = { kind = "boss", place = entry.place, who = {}, rows = {} }
-                bosses[entry.place] = group
-                out[#out + 1] = group
-            end
-            if entry.who and not Covered(entry.npcIDs and entry.npcIDs[1], entry.who) then
-                table.insert(group.who, entry.who)
-                if entry.bossRef then
-                    table.insert(group.rows, { name = entry.who, index = entry.bossIndex, ref = entry.bossRef })
+            local npcID = entry.npcIDs and entry.npcIDs[1]
+            -- Boss já coberto por outra fonte: nem cria a dungeon (senão sobra uma linha só com o lugar)
+            if not (entry.who and Covered(npcID, entry.who)) then
+                local group = bosses[entry.place]
+                if not group then
+                    group = { kind = "boss", place = entry.place, who = {}, rows = {} }
+                    bosses[entry.place] = group
+                    out[#out + 1] = group
+                end
+                if entry.who then
+                    table.insert(group.who, entry.who)
+                    if entry.bossRef or entry.builtin then
+                        table.insert(group.rows, { name = entry.who, index = entry.bossIndex, ref = entry.bossRef,
+                            builtin = entry.builtin })
+                    end
                 end
             end
-            Cover(entry.npcIDs and entry.npcIDs[1], entry.who)
+            Cover(npcID, entry.who)
         elseif entry.kind == "trash" then
             out[#out + 1] = entry
             for mob in tostring(entry.mobs or ""):gmatch("[^/]+") do Cover(nil, mob:match("^%s*(.-)%s*$")) end
@@ -94,12 +101,19 @@ local function Merge(list)
                 out[#out + 1] = entry
             end
         elseif entry.kind == "drop" then
-            local left = {}
+            -- who = nomes para o texto ("X (12%)"); people = nome e chance separados (cartões)
+            local left, people = {}, {}
             for _, npc in ipairs(entry.npcs or {}) do
-                if not Covered(npc.id, npc.name) then left[#left + 1] = npc.name end
+                if not Covered(npc.id, npc.name) then
+                    left[#left + 1] = npc.chance and string.format("%s (%s%%)", npc.name, npc.chance) or npc.name
+                    people[#people + 1] = { name = npc.name, chance = npc.chance }
+                end
                 Cover(npc.id, npc.name)
             end
-            if #left > 0 then out[#out + 1] = { kind = "drop", place = entry.place, who = left } end
+            if #left > 0 then out[#out + 1] = { kind = "drop", place = entry.place, who = left, people = people } end
+        elseif entry.kind == "craft" then
+            if not (entry.learned and crafted) then out[#out + 1] = entry end
+            crafted = true
         elseif entry.kind == "looted" then
             if not Covered(nil, entry.who) then out[#out + 1] = entry end
             Cover(nil, entry.who)
@@ -120,7 +134,17 @@ function Sources:Lookup(id)
             local ok, list = pcall(provider.source.Lookup, provider.source, id)
             if ok and type(list) == "table" then
                 for _, entry in ipairs(list) do
-                    if Allowed(entry) then all[#all + 1] = entry end
+                    if Allowed(entry) then
+                        -- Crafting: a origem da receita passa pelas mesmas regras
+                        if entry.kind == "craft" then
+                            local from = {}
+                            for _, sub in ipairs(entry.from or {}) do
+                                if Allowed(sub) then from[#from + 1] = sub end
+                            end
+                            entry.from = Merge(from)
+                        end
+                        all[#all + 1] = entry
+                    end
                 end
             end
         end
@@ -164,6 +188,23 @@ local FORMAT = {
     object = function(e) return string.format(L["Container: %s"], e.who) end,
     looted = function(e) return With(string.format(L["Looted from %s"], e.who), e.place) end,
 }
+
+--- Crafting: "Feito (Ferraria): Plans: X — origem da receita; outra origem".
+FORMAT.craft = function(e)
+    -- Aprendido na janela de profissão: só a profissão (receita de treinador ou de item)
+    if not e.recipeID and e.profession then return string.format(L["Crafted (%s)"], e.profession) end
+    local name = e.recipeName or ("#" .. tostring(e.recipeID))
+    local text = e.profession and string.format(L["Crafted (%s): %s"], e.profession, name)
+        or string.format(L["Crafted: %s"], name)
+    local parts = {}
+    for _, from in ipairs(e.from or {}) do
+        local format = FORMAT[from.kind]
+        local ok, line = pcall(format or tostring, from)
+        if ok and type(line) == "string" and from.kind ~= "craft" then parts[#parts + 1] = line end
+    end
+    if #parts > 0 then text = text .. " — " .. table.concat(parts, "; ") end
+    return text
+end
 
 local function StepName(step)
     return (step.name or ("#" .. tostring(step.id))) .. (step.needsDungeon and L[" (dungeon)"] or "")
@@ -219,9 +260,60 @@ function Sources:Lines(id, opts)
 end
 
 --- Origem para a coluna da direita do planejador:
----   dungeons = { { place, level, location, rows = { { kind, name, index, ref, level, rare, mobs } } } }
----              (bosses e trash do ForeverDungeonJournal, viram cartões clicáveis);
----   lines    = o resto em texto (quests com a chain inteira, vendedores, drops, aprendido).
+---   dungeons = { { place, level, location, rows = { { kind, name, index, ref, level, rare, mobs, builtin } } } }
+---              (bosses e trash do ForeverDungeonJournal, viram cartões clicáveis; bosses da
+---              base embutida viram cartões sem retrato, com builtin = true);
+---   chains   = { { title, summary, steps = { { index, name, giver, done, next } } } }
+---              (quests com chain: um cartão por passo; só com a opção gear.showChains);
+---   topics   = { { title, cards = { { name, giver, done, plain } } } }
+---              (o resto por tópico, na ordem de TOPICS: um cartão por quest, vendedor, NPC...);
+---   lines    = o que não tem tópico, em texto.
+
+local function Join(a, b)
+    local hasA, hasB = type(a) == "string" and a ~= "", type(b) == "string" and b ~= ""
+    if hasA and hasB then return a .. "  ·  " .. b end
+    return hasA and a or (hasB and b or nil)
+end
+
+--- Tópicos da coluna da direita, na ordem; cada tipo de origem vira cartões { name, giver (linha de baixo), done }.
+local TOPICS = {
+    { kind = "quest", title = L["Quest"] },
+    { kind = "vendor", title = L["Vendor"] },
+    { kind = "drop", title = L["Drop"] },
+    { kind = "worldDrop", title = L["World drop"] },
+    { kind = "object", title = L["Container"] },
+    { kind = "craft", title = L["Crafted"] },
+    { kind = "looted", title = L["Looted"] },
+}
+
+local CARDS = {
+    quest = function(e)
+        return { { name = e.questName or ("#" .. tostring(e.questID)), giver = e.giver, done = QuestDone(e.questID) } }
+    end,
+    vendor = function(e) return { { name = e.who, giver = e.place } } end,
+    drop = function(e)
+        local out = {}
+        for _, person in ipairs(e.people or {}) do
+            out[#out + 1] = { name = person.name, giver = Join(e.place, person.chance and (person.chance .. "%")) }
+        end
+        return out
+    end,
+    worldDrop = function(e) return { { name = string.format(L["%d creatures"], e.count) } } end,
+    object = function(e) return { { name = e.who } } end,
+    craft = function(e)
+        -- Aprendido na janela de profissão: só a profissão; da base: a receita, a profissão e a origem dela
+        if not e.recipeID then return { { name = e.profession or "?" } } end
+        local below = { e.profession }
+        for _, from in ipairs(e.from or {}) do
+            local format = FORMAT[from.kind]
+            local ok, line = pcall(format or tostring, from)
+            if ok and type(line) == "string" and from.kind ~= "craft" then below[#below + 1] = line end
+        end
+        return { { name = e.recipeName or ("#" .. tostring(e.recipeID)), giver = table.concat(below, "\n") } }
+    end,
+    looted = function(e) return { { name = e.who, giver = e.place } } end,
+}
+
 function Sources:Detail(id)
     local journal = ns.GearSourceJournal
     local dungeons, byPlace, rest = {}, {}, {}
@@ -239,8 +331,13 @@ function Sources:Detail(id)
         if entry.kind == "boss" and entry.rows and #entry.rows > 0 then
             local group = Dungeon(entry.place)
             for _, row in ipairs(entry.rows) do
-                group.rows[#group.rows + 1] = { kind = "boss", name = row.name, index = row.index, ref = row.ref,
-                    level = journal:BossLevel(entry.place, row.ref), rare = journal:RareLabel(row.ref) }
+                if row.builtin then
+                    -- Boss da base embutida: sem retrato, nível nem página no diário
+                    group.rows[#group.rows + 1] = { kind = "boss", name = row.name, builtin = true }
+                else
+                    group.rows[#group.rows + 1] = { kind = "boss", name = row.name, index = row.index, ref = row.ref,
+                        level = journal:BossLevel(entry.place, row.ref), rare = journal:RareLabel(row.ref) }
+                end
             end
         elseif entry.kind == "trash" and entry.bossIndex then
             local group = Dungeon(entry.place)
@@ -250,26 +347,63 @@ function Sources:Detail(id)
             rest[#rest + 1] = entry
         end
     end
-    local lines = {}
+    -- Quest com chain vira bloco de cartões (um por passo); o resto vai por tópico (ou texto, sem tópico)
+    local lines, chains, byKind = {}, {}, {}
     local showChains = ns.Config:Get("gear.showChains") == true
     for _, entry in ipairs(rest) do
         local format = FORMAT[entry.kind]
         local ok, text = pcall(format or tostring, entry)
-        if ok and type(text) == "string" then lines[#lines + 1] = text end
+        local status
         if showChains and entry.kind == "quest" then
-            local okChain, status = pcall(ns.GearQuestChain.Status, ns.GearQuestChain, entry.questID, entry.questName)
-            if okChain and status then lines[#lines + 1] = ChainFull(status) end
+            local okChain, result = pcall(ns.GearQuestChain.Status, ns.GearQuestChain, entry.questID, entry.questName)
+            status = okChain and result or nil
+        end
+        if status then
+            local steps = {}
+            for i, step in ipairs(status.steps) do
+                steps[i] = { index = i, name = StepName(step), giver = step.giver, done = step.done == true,
+                    next = i == status.nextIndex }
+            end
+            chains[#chains + 1] = { title = ok and type(text) == "string" and text or entry.questName,
+                summary = status.nextIndex and string.format(L["Chain: %d of %d done"], status.done, status.total)
+                    or string.format(L["Chain complete (%d steps)"], status.total),
+                steps = steps }
+        elseif CARDS[entry.kind] then
+            local okCards, cards = pcall(CARDS[entry.kind], entry)
+            if okCards and type(cards) == "table" then
+                local list = byKind[entry.kind] or {}
+                byKind[entry.kind] = list
+                for _, card in ipairs(cards) do
+                    if card.name then
+                        card.plain = true
+                        list[#list + 1] = card
+                    end
+                end
+            end
+        elseif ok and type(text) == "string" then
+            lines[#lines + 1] = text
         end
     end
-    -- Há um addon de dados ligado? (sem nenhum, a coluna explica como ter as origens)
+    local topics = {}
+    for _, topic in ipairs(TOPICS) do
+        local cards = byKind[topic.kind]
+        if cards and #cards > 0 then topics[#topics + 1] = { title = topic.title, cards = cards } end
+    end
+    -- Há um addon de dados ligado? E a base embutida? (sem nada, a coluna explica como ter as origens)
     local external = (ns.Config:Get("gear.sourceJournal") and journal:Available())
         or (ns.Config:Get("gear.sourceQuestie") and ns.GearSourceQuestie:Available())
-    return { dungeons = dungeons, lines = lines, external = external and true or false }
+    return { dungeons = dungeons, chains = chains, topics = topics, lines = lines,
+        external = external and true or false,
+        builtin = ns.GearSourceBuiltin:Available() and true or false }
 end
 
---- Situação das fontes externas, para a página de opções.
+--- Situação das fontes, para a página de opções.
 function Sources:JournalDetected() return ns.GearSourceJournal:Available() end
 function Sources:QuestieDetected() return ns.GearSourceQuestie:Available() end
+function Sources:BuiltinVersion()
+    local data = ns.GearData
+    return type(data) == "table" and type(data.version) == "string" and data.version or nil
+end
 
 ns.Bus:Subscribe("GEAR_SOURCES_CHANGED", function() Sources:Reset() end)
 ns.Bus:Subscribe("CONFIG_CHANGED", function(path)

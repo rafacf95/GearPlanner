@@ -1,0 +1,257 @@
+"""Testes do extrator da base embutida (tools/extract_data.py).
+
+Monta um QuestieDB e um EG Link mínimos numa pasta temporária, roda o extrator e lê os
+Data/*.lua gerados num Lua 5.1 (lupa). Roda sozinho (python tests\\test_extract.py) e
+também pelo tests\\run.py.
+"""
+
+import base64
+import json
+import os
+import struct
+import sys
+import tempfile
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import extract_data as X  # noqa: E402
+
+
+# ----------------------------------------------------------------------------
+# CBOR (codificador mínimo para montar os dados de exemplo)
+# ----------------------------------------------------------------------------
+
+def _head(major, n):
+    if n < 24:
+        return bytes([major << 5 | n])
+    if n < 256:
+        return bytes([major << 5 | 24, n])
+    if n < 65536:
+        return bytes([major << 5 | 25]) + struct.pack(">H", n)
+    if n < 2 ** 32:
+        return bytes([major << 5 | 26]) + struct.pack(">I", n)
+    return bytes([major << 5 | 27]) + struct.pack(">Q", n)
+
+
+def cbor(v):
+    if v is None:
+        return bytes([0xF6])
+    if isinstance(v, bool):
+        return bytes([0xF5 if v else 0xF4])
+    if isinstance(v, int):
+        return _head(0, v) if v >= 0 else _head(1, -1 - v)
+    if isinstance(v, float):
+        return bytes([0xFB]) + struct.pack(">d", v)
+    if isinstance(v, str):
+        raw = v.encode("utf-8")
+        return _head(2, len(raw)) + raw     # o QuestieDB guarda nomes como byte strings
+    if isinstance(v, list):
+        return _head(4, len(v)) + b"".join(cbor(x) for x in v)
+    if isinstance(v, dict):
+        return _head(5, len(v)) + b"".join(cbor(k) + cbor(x) for k, x in v.items())
+    raise TypeError(v)
+
+
+def b64(data, compress=False):
+    raw = cbor(data)
+    return base64.b64encode(zlib.compress(raw) if compress else raw).decode()
+
+
+# ----------------------------------------------------------------------------
+# Dados de exemplo
+# ----------------------------------------------------------------------------
+
+def make_questie(folder):
+    lines = ["## Interface: 16001", "## Version: 9.9.9", "## X-Mode: baked", "## X-BUILD-COMMIT: abcdef0123456789"]
+
+    def entity(name, rows):
+        lines.append("## X-%s-IDS: %s" % (name, b64(sorted(rows), compress=True)))
+        for id_, (scalar, tables) in sorted(rows.items()):
+            lines.append("## X-%s-%d-S: %s" % (name, id_, b64(scalar)))
+            for idx, value in tables.items():
+                lines.append("## X-%s-%d-%d: %s" % (name, id_, idx, b64(value)))
+
+    items = {
+        100: ({1: "Boss Blade", 12: 2, 13: 7}, {2: [1], 6: [10]}),
+        105: ({1: "Boss Boots", 12: 4, 13: 2}, {2: [1]}),
+        101: ({1: "Iron Helm", 12: 4, 13: 4}, {}),
+        102: ({1: "Plans: Iron Helm", 12: 9, 13: 4}, {14: [2]}),
+        103: ({1: "Common Ring", 12: 4, 13: 0}, {2: [21, 22, 23, 24, 25, 26, 27]}),
+        104: ([ "Old Reward", None, None, None, None, None, None, None, None, None, None, 4, 1], {6: [11]}),
+        106: ({1: "Potion", 12: 0, 13: 1}, {2: [1]}),
+    }
+    entity("Item", items)
+    npcs = {
+        1: ({1: "Boss One", 6: 1, 9: 10029, 13: "AH"}, {}),     # 10029 = apelido de 1581 (The Deadmines)
+        2: ({1: "Smith", 6: 0, 9: 12, 13: "H"}, {}),
+        4: ({1: "Quest Taker", 6: 0, 9: 12}, {}),
+    }
+    for n in range(21, 28):
+        npcs[n] = ({1: "Mob %d" % n, 6: 0, 9: 12}, {})
+    entity("Npc", npcs)
+    quests = {
+        9: ({1: "Quest Nine", 6: 0}, {}),
+        10: ({1: "Quest Ten", 6: 178, 7: 2}, {2: [[2], []], 3: [[4], []], 13: [9]}),
+        11: ({1: "Quest Eleven"}, {}),
+    }
+    entity("Quest", quests)
+    entity("Object", {})
+    # ptBR: coluna 1 (nome) alinhada aos IDs em ordem
+    npc_ids = sorted(npcs)
+    names = [("Chefe Um" if i == 1 else None) for i in npc_ids]
+    lines.append("## X-l10n-ptBR-Npc: ~2~")
+    block = base64.b64encode(zlib.compress(cbor([names, [None] * len(npc_ids)]))).decode()
+    half = len(block) // 2
+    lines.append("## X-l10n-ptBR-Npc-1: " + block[:half])      # valor em pedaços
+    lines.append("## X-l10n-ptBR-Npc-2: " + block[half:])
+    quest_ids = sorted(quests)
+    lines.append("## X-l10n-ptBR-Quest: " + base64.b64encode(zlib.compress(cbor(
+        [[("Missão Dez" if q == 10 else None) for q in quest_ids]]))).decode())
+    os.makedirs(folder)
+    with open(os.path.join(folder, "QuestieDB_Forever.toc"), "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    zones = os.path.join(folder, "support", "Forever", "Zones")
+    os.makedirs(zones)
+    with open(os.path.join(zones, "dungeons.lua"), "w", encoding="utf-8") as fh:
+        fh.write('local dungeons = {\n    [1581] = {"The Deadmines",{10029},40,{{40, 42.5, 71.7}}},\n'
+                 '    [ZoneDB.zoneIDs.SCHOLOMANCE] = {"Scholomance",nil,28,{}},\n}\n')
+    with open(os.path.join(zones, "instanceIdToAreaId.lua"), "w", encoding="utf-8") as fh:
+        fh.write("ZoneDB.instanceIdToAreaId = {\n    [36] = ZoneDB.zoneIDs.THE_DEADMINES,\n    [289] = 2057,\n}\n")
+    enum = os.path.join(folder, "src", "corrections", "enum")
+    os.makedirs(enum)
+    with open(os.path.join(enum, "zones.lua"), "w", encoding="utf-8") as fh:
+        fh.write("zoneIDs = {\n  THE_DEADMINES = 1581,\n  SCHOLOMANCE = 2057,\n}\n")
+
+
+def make_eglink(repo):
+    def put(build, name, data):
+        path = os.path.join(repo, "data", "wowf", build)
+        os.makedirs(path, exist_ok=True)
+        with open(os.path.join(path, name), "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+
+    put("1.60.1.100", "loot.json", {
+        "sources": {
+            "npc:1": {"windows": 18, "items": {"100": {"drops": 3}}},
+            "npc:1|group": {"windows": 2, "items": {"100": {"drops": 1}}},
+            "npc:3": {"windows": 4, "items": {"300": {"drops": 1}},
+                      "positions": [{"instance": 289, "uiMap": 0}]},
+            "object:500|spell:3365": {"windows": 2, "items": {"105": {"drops": 1}}},
+        },
+        "kills": {"npc:1": {"deaths": 20, "empty": 0, "unknown": 0},
+                  "npc:1|group": {"deaths": 5, "empty": 5}},
+        "rolls": {"encounter:7|threshold:2": {"kills": 3, "items": {"301": {"drops": 1}}}},
+    })
+    put("1.60.1.100", "encounters.json", {"encounters": {"7": {"name": "Big Boss", "bosses": [8]}}})
+    put("1.60.1.100", "quests.enUS.json", {"quests": {
+        "11": {"title": "Quest Eleven (old)", "rewards": {"items": [{"itemId": 999, "count": 1}]}},
+        "12": {"title": "Forever Quest", "raceMask": "FFFFFFFFFFFFFFFF", "nextQuestId": 13,
+               "rewards": {"choices": [{"itemId": 300, "count": 1}]}},
+    }})
+    put("1.60.1.100", "creature_details.enUS.json", {"creatures": {
+        "3": {"name": "Forever Mob", "classification": 1}, "8": {"name": "Big Boss", "classification": 1}}})
+    put("1.60.1.100", "object_details.enUS.json", {"objects": {"500": {"name": "Old Chest"}}})
+    put("1.60.1.100", "npcs.json", {"npcs": {"6": {"name": "Forever Giver", "side": "Alliance", "takes": {"12": {}}},
+                                            "7": {"name": "Forever Starter", "offers": {"12": {}}}}})
+    # Versão mais nova: o título novo vence
+    put("1.60.1.200", "quests.enUS.json", {"quests": {
+        "11": {"title": "Quest Eleven", "rewards": {"items": [{"itemId": 999, "count": 1}]}}}})
+    put("1.60.1.200", "vendors.json", {"vendors": {"2": {"name": "Smith", "entries": {
+        "item:102": {"itemId": 102}}}}})
+
+
+# ----------------------------------------------------------------------------
+# Testes
+# ----------------------------------------------------------------------------
+
+def load_data(out_dir, locale):
+    from lupa import lua51
+    lua = lua51.LuaRuntime(unpack_returned_tuples=True)
+    lua.execute('function GetLocale() return "%s" end' % locale)
+    ns = lua.table()
+    for name in ("Data.lua", "Items.lua", "Npcs.lua", "Quests.lua", "Places.lua", "L10n_ptBR.lua"):
+        with open(os.path.join(out_dir, name), encoding="utf-8") as fh:
+            chunk = lua.execute("return function(src, ns) return assert(loadstring(src))('GearPlanner', ns) end")
+            chunk(fh.read(), ns)
+    return ns.GearData
+
+
+def run(verbose=False):
+    results = []
+
+    def check(name, cond, detail=""):
+        results.append((name, bool(cond), detail))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        qfolder, egrepo, out = (os.path.join(tmp, n) for n in ("QuestieDB", "eg", "Data"))
+        make_questie(qfolder)
+        make_eglink(egrepo)
+        import io
+        import contextlib
+        with contextlib.redirect_stdout(io.StringIO()):
+            X.main(["--questie", qfolder, "--eglink", egrepo, "--out", out])
+        D = load_data(out, "ptBR")
+        items, npcs, quests = D["items"], D["npcs"], D["quests"]
+
+        # cbor: meia precisão e linha em lista
+        check("cbor meia precisão", X.cbor_decode(bytes([0xF9, 0x3C, 0x00])) == 1.0)
+        check("linha escalar em lista", X.as_row(["a", None, 3]) == {1: "a", 2: None, 3: 3})
+        # drops: união + chance só com janelas suficientes, sem os corpos de grupo na parte vazia
+        check("drop com chance e quest", items[100] == "d1:20,q10~q", items[100])
+        check("drop único + objeto do EG", items[105] == "d1~q,o500~e", items[105])
+        check("drop do mundo", items[103] == "w7~q", items[103])
+        check("não equipável fica de fora", items[106] is None)
+        # quest descrita pelo EG sem o item: a recompensa do Questie cai
+        check("recompensa que o servidor não lista sai", items[104] is None, items[104])
+        # crafting pelo nome da receita; a receita tem a própria origem
+        check("item feito aponta a receita", items[101] == "r102", items[101])
+        check("origem da receita (vendedor nas duas)", items[102] == "v2", items[102])
+        check("receita: profissão e nome", D["recipes"][102][1] == 4 and D["recipes"][102][2] == "Plans: Iron Helm")
+        # itens só do EG: recompensa de quest e rolagem de boss (boss do encontro)
+        check("item só do EG (quest + drop)", items[300] == "d3~e,q12~e", items[300])
+        check("rolagem vira drop do boss", items[301] == "d8~e", items[301])
+        # npcs: zona normalizada (apelido -> principal), boss pela regra da dungeon e pelo encontro
+        check("boss de dungeon (único a derrubar 2+)", tuple(npcs[1].values()) == ("Boss One", 1581, 1, ""),
+              tuple(npcs[1].values()))
+        check("boss do encontro do EG", npcs[8][3] == 1)
+        check("zona pela instância do EG", npcs[3][2] == 2057, npcs[3][2])
+        check("vendedor não é boss", npcs[2][3] == 0)
+        check("facção amiga do Questie (só uma)", npcs[2][4] == "H" and npcs[1][4] == "", (npcs[2][4], npcs[1][4]))
+        check("facção amiga do EG (side)", npcs[6][4] == "A", npcs[6][4])
+        # quests: chain, quem recebe, máscaras, título mais novo e cadeia pelo nextQuestId
+        q10 = tuple(quests[10].values())
+        check("quest do Questie com chain e quem inicia", q10 == ("Quest Ten", 4, 178, 2, 9, 2), q10)
+        check("ancestral da chain incluído", quests[9][1] == "Quest Nine")
+        check("quest do EG: quem recebe e raças (todas = 0)", tuple(quests[12].values()) == ("Forever Quest", 6, 0, 0, 0, 7),
+              tuple(quests[12].values()))
+        check("NPCs que recebem e iniciam entram na tabela", all(npcs[n] is not None for n in (4, 6, 7)))
+        check("objeto com nome do EG", D["objects"][500] == "Old Chest")
+        check("dungeons por constante", D["zones"][2057] == "Scholomance" and D["zones"][1581] == "The Deadmines")
+        # traduções: valor em pedaços e só no cliente ptBR
+        check("tradução de NPC (pedaços)", D["l10n"]["npcs"][1] == "Chefe Um")
+        check("tradução de quest", D["l10n"]["quests"][10] == "Missão Dez")
+        D_en = load_data(out, "enUS")
+        check("sem traduções fora do ptBR", D_en["l10n"]["npcs"] is None)
+        with open(os.path.join(out, "Items.lua"), encoding="utf-8") as fh:
+            check("crédito do EG no cabeçalho", "licensed under CC BY 4.0" in fh.read())
+
+    fails = [r for r in results if not r[1]]
+    for name, ok, detail in results:
+        if verbose or not ok:
+            print("  %s %s%s" % ("ok " if ok else "FALHOU", name, (" -> %r" % (detail,)) if not ok and detail else ""))
+    return len(fails), len(results) - len(fails)
+
+
+def main(argv):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    fails, passes = run("-v" in argv)
+    print("== extrator\n  testes: %d | FALHAS: %d" % (passes + fails, fails))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

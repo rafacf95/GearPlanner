@@ -18,6 +18,7 @@ local DEFAULTS = {
         characterButton = true, -- aba "Planejador" na janela de personagem (sem ela: janela própria)
         sourceJournal   = true, -- origem pelo addon ForeverDungeonJournal (se instalado)
         sourceQuestie   = true, -- origem pelo Questie (se instalado)
+        sourceBuiltin   = true, -- origem pela base embutida (Data/: QuestieDB + EG Link Forever)
         sourceLearned   = true, -- origem aprendida jogando (saques e quests)
         showChains      = true, -- chain de quests até a quest que dá o item
     },
