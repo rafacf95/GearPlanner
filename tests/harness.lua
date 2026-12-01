@@ -2442,6 +2442,76 @@ test("gear: origem por topicos em cartoes (quest, vendedor, drop) e sem a outra 
     Sources:Reset()
 end)
 
+test("gear: item melhorado por quest mostra o item original e de onde ele vem (Tier 0 -> 0.5)", function()
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function() return false end })
+    ns.GearSourceJournal:Reset()
+    FakeBuiltin()
+    local D = ns.GearData
+    -- A quest pede um berloque (mesmo espaco: e o original) e um elmo (outro espaco: nao e)
+    D.items[1004] = "q7100"
+    D.items[1006] = "d10486:5"
+    D.quests[7100] = { "Upgrade Quest", 9000, 0, 0, 0, 0, "1001,1006" }
+    D.names = { [1006] = "Trinket C" }
+    ns.GearSourceBuiltin:Reset()
+    Sources:Reset()
+    local drop = string.format(L["Drop: %s"], "Risen Warrior (5%)") .. " (Scholomance)"
+    has(Joined(1004), string.format(L["Upgrade of: %s"], "Trinket C") .. " (" .. drop .. ")", "linha da tooltip")
+    check(not Joined(1004):find("Helm of Testing", 1, true) and not Joined(1004):find("#1001", 1, true),
+        "o elmo (outro espaco) nao e o original")
+    local detail = Sources:Detail(1004)
+    eq(detail.topics[2].title, L["Original item"], "topico depois de Quest")
+    eq(detail.topics[2].cards[1].name, "Trinket C", "nome do original")
+    eq(detail.topics[2].cards[1].giver, drop, "de onde vem embaixo")
+    eq(#Sources:Lookup(1006), 1, "o original nao aponta para si mesmo")
+    -- Caixa: o item vem dentro de uma caixa que e a recompensa da quest (luvas e cinto do Tier 0.5)
+    D.items[1005] = "c900"
+    D.items[900] = "q7100"
+    D.items[1003] = "c901" -- caixa sem origem conhecida
+    D.containers = { [900] = "Trinket Box", [901] = "Empty Box" }
+    ns.GearSourceBuiltin:Reset()
+    Sources:Reset()
+    local inside = string.format(L["Inside: %s"], "Trinket Box")
+    has(Joined(1005), string.format(L["Quest: %s"], "Upgrade Quest") .. " (Thrall) — " .. inside, "quest da caixa")
+    has(Joined(1005), string.format(L["Upgrade of: %s"], "Trinket C"), "original pela quest da caixa")
+    detail = Sources:Detail(1005)
+    eq(detail.topics[1].cards[1].giver, "Thrall\n" .. inside, "cartao da quest com a caixa embaixo")
+    eq(detail.topics[2].cards[1].name, "Trinket C", "item original pela caixa")
+    eq(Joined(1003), string.format(L["Container: %s"], "Empty Box"), "caixa sem origem: so o nome")
+    -- Diario: requiredItems da quest (com o nome do diario)
+    UseData(EmptyData)
+    FakeDataAddons()
+    local journal = rawget(_G, "ForeverDungeonJournal_NS")
+    table.insert(journal.DB.Scholomance.quests, { id = 8955, name = "Anthion's Parting Words", faction = "Both",
+        requiredItems = { { 1003, "Chestguard", 3 } }, rewardItems = { { 1009, "Leather Vest", 4 } } })
+    ns.GearSourceJournal:Reset()
+    Sources:Reset()
+    has(Joined(1009), string.format(L["Upgrade of: %s"], "Chestguard") .. " ("
+        .. string.format(L["%s — trash (%s)"], "Scholomance", "Risen Warrior / Risen Protector"), "original pelo diario")
+    -- Questie: 3o grupo dos objetivos
+    set("ForeverDungeonJournal_NS", nil)
+    local db = rawget(_G, "QuestieLoader"):ImportModule("QuestieDB")
+    local itemQuery, questQuery = db.QueryItemSingle, db.QueryQuestSingle
+    db.QueryItemSingle = function(id, key)
+        if id == 1008 and key == "questRewards" then return { 8000 } end
+        return itemQuery(id, key)
+    end
+    db.QueryQuestSingle = function(id, key)
+        if id == 8000 then
+            return ({ name = "Robe Upgrade", objectives = { nil, nil, { { 1009, "Leather Vest" } } } })[key]
+        end
+        return questQuery(id, key)
+    end
+    ns.GearSourceJournal:Reset()
+    Sources:Reset()
+    has(Joined(1008), string.format(L["Upgrade of: %s"], "#1009"), "original pelo Questie (robe = peito)")
+    UseData(EmptyData)
+    ns.GearSourceJournal:Reset()
+    Sources:Reset()
+end)
+
 test("gear: janela de profissao ensina os itens feitos (todas as receitas, aprendidas ou nao)", function()
     ns.db.gearLearned = nil
     FakeDataAddons()

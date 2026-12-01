@@ -62,16 +62,31 @@ local function IndexBosses(page, bosses)
     end
 end
 
+--- Itens que a quest pede (requiredItems = { {itemID, nome, ...} }): IDs e nomes.
+local function Required(quest)
+    local ids, names = {}, {}
+    if type(quest.requiredItems) == "table" then
+        for _, item in ipairs(quest.requiredItems) do
+            if type(item) == "table" and type(item[1]) == "number" then
+                ids[#ids + 1] = item[1]
+                if type(item[2]) == "string" then names[item[1]] = item[2] end
+            end
+        end
+    end
+    return ids, names
+end
+
 local function IndexQuests(page, quests)
     for _, quest in ipairs(quests) do
         if type(quest) == "table" then
+            local required, requiredNames = Required(quest)
             for _, list in ipairs({ quest.rewardItems, quest.additionalRewardItems }) do
                 if type(list) == "table" then
                     for _, reward in ipairs(list) do
                         if type(reward) == "table" then
                             Add(reward[1], { kind = "quest", place = page, questID = quest.id, questName = quest.name,
                                 giver = quest.turnin or quest.pickup, faction = quest.faction,
-                                classOnly = quest.classOnly })
+                                classOnly = quest.classOnly, required = required, requiredNames = requiredNames })
                         end
                     end
                 end

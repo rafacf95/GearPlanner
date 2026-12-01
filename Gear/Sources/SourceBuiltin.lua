@@ -4,7 +4,8 @@
 --  tools/extract_data.py a partir do QuestieDB e do EG Link Forever).
 --  Funciona sem nenhum addon de dados. Mesmo contrato das outras fontes:
 --  :Available(), :Lookup(itemID) -> lista de entradas.
---    D.items[id] = "d<npc>[:chance],w<n>,o<objeto>,v<npc>,q<quest>,r<receita>"
+--    D.items[id] = "d<npc>[:chance],w<n>,o<objeto>,v<npc>,q<quest>,r<receita>,c<caixa>"
+--                  (c = vem dentro de uma caixa: as origens dela, com via = nome da caixa);
 --                  (~q = só do Questie, ~e = só do EG);
 --    D.npcs[id] = { nome, área, 1 se boss, facção amiga ("A"/"H"/"") };
 --    D.quests[id] = { nome, quem recebe,
@@ -97,6 +98,19 @@ function Source:ObjectName(id)
     return Translated(D, "objects", id) or name
 end
 
+--- Nome da caixa (item que se abre): o do jogo (cache) > o traduzido > o em inglês.
+function Source:ContainerName(id)
+    local D = Data()
+    local name = D and D.containers and D.containers[id]
+    if not name then return nil end
+    local item = rawget(_G, "C_Item")
+    if type(item) == "table" and type(item.GetItemNameByID) == "function" then
+        local cached = ns.SafeCall(item.GetItemNameByID, id)
+        if type(cached) == "string" and cached ~= "" then return cached end
+    end
+    return Translated(D, "containers", id) or (name ~= "" and name or ("#" .. id))
+end
+
 --- Nome da área: o do cliente (traduzido) ou o da tabela de dungeons.
 function Source:ZoneName(area)
     if type(area) ~= "number" or area <= 0 then return nil end
@@ -176,14 +190,26 @@ local function Entries(D, id, skip, depth)
             elseif kind == "q" then
                 local quest = D.quests[ident]
                 if quest then
+                    -- 7º campo: equipamentos que a quest pede ("16691,16694"), para achar o item original
+                    local required = {}
+                    for item in tostring(quest[7] or ""):gmatch("%d+") do required[#required + 1] = tonumber(item) end
                     out[#out + 1] = { kind = "quest", questID = ident, questName = Source:QuestName(ident),
                         giver = quest[2] ~= 0 and Source:NpcName(quest[2]) or nil,
-                        races = quest[3], classes = quest[4] }
+                        races = quest[3], classes = quest[4], required = required }
                 end
             elseif kind == "r" and depth == 0 then
                 local recipe = D.recipes and D.recipes[ident]
                 out[#out + 1] = { kind = "craft", recipeID = ident, recipeName = RecipeName(D, ident),
                     profession = ProfessionName(recipe and recipe[1]), from = Entries(D, ident, skip, 1) }
+            elseif kind == "c" and depth == 0 then
+                -- Caixa que entrega o item ao abrir: as origens dela viram origens do item, com "Dentro de"
+                local box = Source:ContainerName(ident)
+                local inner = Entries(D, ident, skip, 1)
+                if #inner == 0 and box then out[#out + 1] = { kind = "object", who = box } end
+                for _, entry in ipairs(inner) do
+                    entry.via = box
+                    out[#out + 1] = entry
+                end
             end
         end
     end

@@ -96,6 +96,9 @@ local function Merge(list)
             if first then
                 first.giver = first.giver or entry.giver
                 first.questName = first.questName or entry.questName
+                if not (first.required and #first.required > 0) then
+                    first.required, first.requiredNames = entry.required, entry.requiredNames
+                end
             else
                 quests[entry.questID] = entry
                 out[#out + 1] = entry
@@ -110,7 +113,9 @@ local function Merge(list)
                 end
                 Cover(npc.id, npc.name)
             end
-            if #left > 0 then out[#out + 1] = { kind = "drop", place = entry.place, who = left, people = people } end
+            if #left > 0 then
+                out[#out + 1] = { kind = "drop", place = entry.place, who = left, people = people, via = entry.via }
+            end
         elseif entry.kind == "craft" then
             if not (entry.learned and crafted) then out[#out + 1] = entry end
             crafted = true
@@ -125,9 +130,55 @@ local function Merge(list)
 end
 
 --- Origens do item (lista de entradas já filtradas e juntadas), com cache.
+--- Nome de um item: o do jogo (cache) > o traduzido da base > o em inglês da base > o do diário.
+local function ItemName(id, known)
+    local item = rawget(_G, "C_Item")
+    if type(item) == "table" and type(item.GetItemNameByID) == "function" then
+        local name = ns.SafeCall(item.GetItemNameByID, id)
+        if type(name) == "string" and name ~= "" then return name end
+    end
+    local data = ns.GearData
+    if type(data) == "table" then
+        local l10n = type(data.l10n) == "table" and type(data.l10n.items) == "table" and data.l10n.items[id]
+        if l10n then return l10n end
+        if type(data.names) == "table" and data.names[id] then return data.names[id] end
+    end
+    return type(known) == "table" and known[id] or ("#" .. tostring(id))
+end
+
+local Collect -- (id) -> origens juntadas, sem o item original
+
+--- Item original: quest que dá o item e pede um equipamento do mesmo espaço (peça de Tier 0 -> Tier 0.5,
+--- e outras melhorias por quest). Devolve entradas { kind = "original", itemID, name, from = origens dele }.
+local function Originals(id, list)
+    local slot = ns.GearSlots:Candidates((ns.GearItems:Basic(id)))[1]
+    if not slot then return {} end
+    local out, seen = {}, {}
+    for _, entry in ipairs(list) do
+        if entry.kind == "quest" and type(entry.required) == "table" then
+            for _, other in ipairs(entry.required) do
+                if other ~= id and not seen[other]
+                    and ns.GearSlots:Candidates((ns.GearItems:Basic(other)))[1] == slot then
+                    seen[other] = true
+                    out[#out + 1] = { kind = "original", itemID = other, name = ItemName(other, entry.requiredNames),
+                        from = Collect(other) }
+                end
+            end
+        end
+    end
+    return out
+end
+
 function Sources:Lookup(id)
     if type(id) ~= "number" then return {} end
     if cache[id] then return cache[id] end
+    local list = Collect(id)
+    for _, original in ipairs(Originals(id, list)) do list[#list + 1] = original end
+    cache[id] = list
+    return list
+end
+
+Collect = function(id)
     local all = {}
     for _, provider in ipairs(PROVIDERS) do
         if ns.Config:Get(provider.option) and provider.source:Available() then
@@ -149,8 +200,7 @@ function Sources:Lookup(id)
             end
         end
     end
-    cache[id] = Merge(all)
-    return cache[id]
+    return Merge(all)
 end
 
 -- ----------------------------------------------------------------
@@ -189,6 +239,23 @@ local FORMAT = {
     looted = function(e) return With(string.format(L["Looted from %s"], e.who), e.place) end,
 }
 
+--- Texto de uma origem (nil se não der para montar); a que vem de uma caixa ganha "Dentro de: caixa".
+local function Describe(entry)
+    local ok, text = pcall(FORMAT[entry.kind] or tostring, entry)
+    if not ok or type(text) ~= "string" then return nil end
+    if entry.via then text = text .. " — " .. string.format(L["Inside: %s"], entry.via) end
+    return text
+end
+
+--- Item original (melhorado por quest): "Versão melhorada de: X (origem; outra origem)".
+FORMAT.original = function(e)
+    local parts = {}
+    for _, from in ipairs(e.from or {}) do parts[#parts + 1] = Describe(from) end
+    local text = string.format(L["Upgrade of: %s"], e.name or ("#" .. tostring(e.itemID)))
+    if #parts > 0 then text = text .. " (" .. table.concat(parts, "; ") .. ")" end
+    return text
+end
+
 --- Crafting: "Feito (Ferraria): Plans: X — origem da receita; outra origem".
 FORMAT.craft = function(e)
     -- Aprendido na janela de profissão: só a profissão (receita de treinador ou de item)
@@ -198,9 +265,7 @@ FORMAT.craft = function(e)
         or string.format(L["Crafted: %s"], name)
     local parts = {}
     for _, from in ipairs(e.from or {}) do
-        local format = FORMAT[from.kind]
-        local ok, line = pcall(format or tostring, from)
-        if ok and type(line) == "string" and from.kind ~= "craft" then parts[#parts + 1] = line end
+        if from.kind ~= "craft" then parts[#parts + 1] = Describe(from) end
     end
     if #parts > 0 then text = text .. " — " .. table.concat(parts, "; ") end
     return text
@@ -246,9 +311,8 @@ function Sources:Lines(id, opts)
             lines[#lines + 1] = string.format(L["... and %d more."], #list - MAX_LINES)
             break
         end
-        local format = FORMAT[entry.kind]
-        local ok, text = pcall(format or tostring, entry)
-        if ok and type(text) == "string" then lines[#lines + 1] = text end
+        local text = Describe(entry)
+        if text then lines[#lines + 1] = text end
         if showChains and entry.kind == "quest" then
             local okChain, status = pcall(ns.GearQuestChain.Status, ns.GearQuestChain, entry.questID, entry.questName)
             if okChain and status then
@@ -278,6 +342,7 @@ end
 --- Tópicos da coluna da direita, na ordem; cada tipo de origem vira cartões { name, giver (linha de baixo), done }.
 local TOPICS = {
     { kind = "quest", title = L["Quest"] },
+    { kind = "original", title = L["Original item"] },
     { kind = "vendor", title = L["Vendor"] },
     { kind = "drop", title = L["Drop"] },
     { kind = "worldDrop", title = L["World drop"] },
@@ -305,13 +370,17 @@ local CARDS = {
         if not e.recipeID then return { { name = e.profession or "?" } } end
         local below = { e.profession }
         for _, from in ipairs(e.from or {}) do
-            local format = FORMAT[from.kind]
-            local ok, line = pcall(format or tostring, from)
-            if ok and type(line) == "string" and from.kind ~= "craft" then below[#below + 1] = line end
+            if from.kind ~= "craft" then below[#below + 1] = Describe(from) end
         end
         return { { name = e.recipeName or ("#" .. tostring(e.recipeID)), giver = table.concat(below, "\n") } }
     end,
     looted = function(e) return { { name = e.who, giver = e.place } } end,
+    -- Item original: o nome e, embaixo, de onde ele vem (uma linha por origem)
+    original = function(e)
+        local below = {}
+        for _, from in ipairs(e.from or {}) do below[#below + 1] = Describe(from) end
+        return { { name = e.name or ("#" .. tostring(e.itemID)), giver = #below > 0 and table.concat(below, "\n") or nil } }
+    end,
 }
 
 function Sources:Detail(id)
@@ -351,8 +420,7 @@ function Sources:Detail(id)
     local lines, chains, byKind = {}, {}, {}
     local showChains = ns.Config:Get("gear.showChains") == true
     for _, entry in ipairs(rest) do
-        local format = FORMAT[entry.kind]
-        local ok, text = pcall(format or tostring, entry)
+        local text = Describe(entry)
         local status
         if showChains and entry.kind == "quest" then
             local okChain, result = pcall(ns.GearQuestChain.Status, ns.GearQuestChain, entry.questID, entry.questName)
@@ -364,7 +432,7 @@ function Sources:Detail(id)
                 steps[i] = { index = i, name = StepName(step), giver = step.giver, done = step.done == true,
                     next = i == status.nextIndex }
             end
-            chains[#chains + 1] = { title = ok and type(text) == "string" and text or entry.questName,
+            chains[#chains + 1] = { title = text or entry.questName,
                 summary = status.nextIndex and string.format(L["Chain: %d of %d done"], status.done, status.total)
                     or string.format(L["Chain complete (%d steps)"], status.total),
                 steps = steps }
@@ -376,11 +444,16 @@ function Sources:Detail(id)
                 for _, card in ipairs(cards) do
                     if card.name then
                         card.plain = true
+                        -- Veio de uma caixa: "Dentro de: caixa" na última linha do cartão
+                        if entry.via then
+                            local inside = string.format(L["Inside: %s"], entry.via)
+                            card.giver = card.giver and (card.giver .. "\n" .. inside) or inside
+                        end
                         list[#list + 1] = card
                     end
                 end
             end
-        elseif ok and type(text) == "string" then
+        elseif text then
             lines[#lines + 1] = text
         end
     end

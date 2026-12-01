@@ -44,9 +44,11 @@ RECIPE_CLASS = 9
 RECIPE_PREFIX = re.compile(r"^(?:Plans|Pattern|Schematic|Formula|Recipe|Manual|Design|Technique): (.+)$")
 
 # Campos do QuestieDB (src/meta/*Meta.lua)
-ITEM = dict(name=1, npcDrops=2, objectDrops=3, questRewards=6, itemLevel=9, cls=12, subClass=13, vendors=14)
+ITEM = dict(name=1, npcDrops=2, objectDrops=3, itemDrops=4, questRewards=6, itemLevel=9, cls=12, subClass=13,
+            vendors=14)
 NPC = dict(name=1, rank=6, zoneID=9, friendly=13)
-QUEST = dict(name=1, startedBy=2, finishedBy=3, races=6, classes=7, preGroup=12, preSingle=13, nextInChain=22)
+QUEST = dict(name=1, startedBy=2, finishedBy=3, races=6, classes=7, objectives=10, preGroup=12, preSingle=13,
+             nextInChain=22)
 OBJECT = dict(name=1)
 
 
@@ -283,6 +285,7 @@ class EGLink:
         self.item_objects = defaultdict(set)
         self.item_encounters = defaultdict(set)
         self.item_vendors = defaultdict(set)
+        self.item_containers = defaultdict(set)   # item -> caixas (itens) que o continham ao abrir
         self.encounters = {}
         self.quests = {}
         self.turnin, self.starter = {}, {}
@@ -349,6 +352,9 @@ class EGLink:
             elif kind == "object":
                 for iid in src.get("items", {}):
                     self.item_objects[int(iid)].add(ident)
+            elif kind == "item":
+                for iid in src.get("items", {}):
+                    self.item_containers[int(iid)].add(ident)
         for key, kill in data.get("kills", {}).items():
             kind, ident, rest = self._parse_key(key)
             # Em grupo, "empty" conta corpos de outros membros: fora da conta
@@ -435,6 +441,7 @@ class Builder:
         self.qdb, self.eg = qdb, eg
         self.items = {}       # id -> [tokens]
         self.recipes = {}     # id -> (profissão, nome)
+        self.containers = {}  # id -> nome: caixas que entregam equipamento ao abrir (ex.: Tier 0.5)
         self.npc_ids, self.object_ids, self.quest_ids = set(), set(), set()
         self.sole_drops = defaultdict(int)   # [npc] = equipáveis que só ele derruba
         self.boss_npcs = set()
@@ -456,7 +463,7 @@ class Builder:
         for enc in eg.item_encounters.get(iid, ()):
             e_npcs.update(eg.boss_npcs(enc))
         npcs = q_npcs | e_npcs
-        if len(npcs) == 1 and iid not in self.recipes:
+        if len(npcs) == 1 and iid not in self.recipes and iid not in self.containers:
             self.sole_drops[next(iter(npcs))] += 1
         if len(npcs) > MAX_NPCS:
             tokens.append("w%d%s" % (len(npcs), _tag(bool(q_npcs), bool(e_npcs))))
@@ -513,6 +520,8 @@ class Builder:
                 if isinstance(level, int) and level > 0:
                     self.search_levels[iid] = level
         known = set(qdb.ids("Item"))
+        # Equipamentos (Questie) + itens que só o EG conhece: os que uma quest pode pedir como original
+        self.gear_ids = set(gear) | {i for i in eg.item_names if i not in known}
         for iid, name in eg.item_names.items():
             if iid not in known:
                 self.search_names[iid] = name
@@ -528,11 +537,21 @@ class Builder:
                     crafted[iid].append(rid)
                 self.recipes[rid] = (qdb.field("Item", rid, ITEM["subClass"]) or 0,
                                      qdb.field("Item", rid, ITEM["name"]))
+        # Caixas: o equipamento vem dentro de um item que se abre (Questie itemDrops + caixas abertas no EG)
+        boxed = {}
+        for iid in gear:
+            boxes = set(_ids(self.q_item(iid, "itemDrops"))) | set(eg.item_containers.get(iid, ()))
+            if boxes:
+                boxed[iid] = boxes
+                for box in boxes:
+                    name = qdb.field("Item", box, ITEM["name"]) if qdb.exists("Item", box) else eg.item_names.get(box)
+                    self.containers[box] = name or ""
         for iid in sorted(gear):
-            tokens = self.sources(iid) + ["r%d" % rid for rid in sorted(crafted.get(iid, ()))]
+            tokens = self.sources(iid) + ["r%d" % rid for rid in sorted(crafted.get(iid, ()))] \
+                + ["c%d" % box for box in sorted(boxed.get(iid, ()))]
             if tokens:
                 self.items[iid] = tokens
-        for rid in sorted(self.recipes):
+        for rid in sorted(self.recipes) + sorted(self.containers):
             tokens = self.sources(rid)
             if tokens:
                 self.items[rid] = tokens
@@ -560,6 +579,21 @@ class Builder:
                 if ids:
                     return ids[0]
         return prev_q.get(qid) or prev_e.get(qid) or 0
+
+    def required_gear(self, qid, in_q, eg_quest):
+        """Equipamentos que a quest pede (objetivos de item do Questie e do EG): a versão original de um
+        item melhorado pela quest (ex.: peça de Tier 0 -> Tier 0.5). O addon liga pelo espaço do corpo."""
+        ids = set()
+        if in_q:
+            objectives = self.qdb.field("Quest", qid, QUEST["objectives"])
+            items = objectives[2] if isinstance(objectives, list) and len(objectives) > 2 else                 (objectives.get(3) if isinstance(objectives, dict) else None)
+            for item in items or []:
+                if isinstance(item, list) and item and isinstance(item[0], int):
+                    ids.add(item[0])
+        for objective in eg_quest.get("objectives") or []:
+            if objective.get("type") == "item" and isinstance(objective.get("objectId"), int):
+                ids.add(objective["objectId"])
+        return tuple(sorted(i for i in ids if i in self.gear_ids))
 
     def _quests(self):
         prev_q, prev_e = self._prev_maps()
@@ -589,7 +623,7 @@ class Builder:
             classes = self.qdb.field("Quest", qid, QUEST["classes"]) if in_q else 0
             prev = self.prev(qid, prev_q, prev_e)
             self.quest_rows[qid] = (name, turnin, races or 0, classes if isinstance(classes, int) else 0, prev,
-                                    starter)
+                                    starter, self.required_gear(qid, in_q, eg_quest))
             self.npc_ids.update(n for n in (turnin, starter) if n)
             if prev and prev not in self.quest_rows and len(self.quest_rows) < 50000:
                 pending.append(prev)
@@ -702,7 +736,7 @@ def emit(out_dir, builder, qdb, eg):
 
     meta = ("ns.GearData = {{\n    version = {v},\n    questie = {q},\n    eglink = {e},\n"
             "    items = {{}}, npcs = {{}}, quests = {{}}, objects = {{}}, recipes = {{}}, zones = {{}},\n"
-            "    names = {{}}, levels = {{}}, l10n = {{}},\n}}\n").format(
+            "    containers = {{}}, names = {{}}, levels = {{}}, l10n = {{}},\n}}\n").format(
         v=lua_str("%s / %s" % (qdb.version or "?", eg.builds[-1])), q=lua_str(qdb.version or "?"),
         e=lua_str(eg.builds[-1]))
     text = HEADER.format(file="Data/Data.lua", what="Cabeçalho da base embutida (versões das fontes).", **head)
@@ -725,11 +759,12 @@ def emit(out_dir, builder, qdb, eg):
 
     lines = ["D.quests = {"]
     for qid in sorted(builder.quest_rows):
-        name, turnin, races, classes, prev, starter = builder.quest_rows[qid]
-        lines.append("[%d]={%s,%d,%d,%d,%d,%d}," % (qid, lua_str(name), turnin, races, classes, prev, starter))
+        name, turnin, races, classes, prev, starter, required = builder.quest_rows[qid]
+        extra = ",%s" % lua_str(",".join(str(i) for i in required)) if required else ""
+        lines.append("[%d]={%s,%d,%d,%d,%d,%d%s}," % (qid, lua_str(name), turnin, races, classes, prev, starter, extra))
     lines.append("}\n")
     put("Quests.lua", "[questID] = { nome, NPC que recebe, raças (máscara), classes (máscara), passo anterior,\n"
-        "--  NPC que inicia }",
+        "--  NPC que inicia[, \"equipamentos que a quest pede\"] }",
         "\n".join(lines))
 
     lines = ["D.objects = {"]
@@ -741,12 +776,17 @@ def emit(out_dir, builder, qdb, eg):
         sub, name = builder.recipes[rid]
         lines.append("[%d]={%d,%s}," % (rid, sub, lua_str(name or "")))
     lines.append("}\n")
+    lines.append("D.containers = {")
+    for cid in sorted(builder.containers):
+        lines.append("[%d]=%s," % (cid, lua_str(builder.containers[cid])))
+    lines.append("}\n")
     # Só as dungeons: o nome das zonas abertas vem do cliente (C_Map.GetAreaInfo)
     lines.append("D.zones = {")
     for area in sorted(dungeons):
         lines.append("[%d]=%s," % (area, lua_str(dungeons[area])))
     lines.append("}\n")
-    put("Places.lua", "Objetos, receitas ({ subclasse = profissão, nome }) e dungeons ([área] = nome).",
+    put("Places.lua", "Objetos, receitas ({ subclasse = profissão, nome }), caixas ([item] = nome) e dungeons\n"
+        "--  ([área] = nome).",
         "\n".join(lines))
 
     lines = ["D.names = {"]
@@ -763,8 +803,9 @@ def emit(out_dir, builder, qdb, eg):
     ptbr = dict(npcs=qdb.names("Npc", "ptBR"), quests=qdb.names("Quest", "ptBR"),
                 objects=qdb.names("Object", "ptBR"), items=qdb.names("Item", "ptBR"))
     lines = ["D.l10n = {"]
+    ptbr["containers"] = ptbr["items"]
     for key, ids in (("npcs", npcs), ("quests", builder.quest_rows), ("objects", objects),
-                     ("items", builder.search_names)):
+                     ("items", builder.search_names), ("containers", builder.containers)):
         lines.append("%s = {" % key)
         for i in sorted(ids):
             name = ptbr[key].get(i)
