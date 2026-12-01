@@ -1228,6 +1228,70 @@ test("exportar: GP1 com o nome escapado; outro prefixo nao e codigo", function()
     eq(parsed and #parsed.items, 2, "itens do GP1")
 end)
 
+--- Monta um código do gear planner do Wowhead (para os testes de importação).
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+local function WowheadValue(value)
+    local extra, offset, size = 0, 0, 32
+    while value >= offset + size do
+        offset, extra = offset + size, extra + 1
+        size = 2 ^ (5 + 5 * extra)
+    end
+    local payload = value - offset
+    local digits = {}
+    for i = extra, 1, -1 do
+        digits[i + 1] = payload % 64
+        payload = math.floor(payload / 64)
+    end
+    local prefix = 64 - 2 ^ (6 - extra) -- `extra` bits 1 no início
+    digits[1] = prefix + payload
+    local out = {}
+    for i = 1, extra + 1 do out[i] = B64:sub(digits[i] + 1, digits[i] + 1) end
+    return table.concat(out)
+end
+local function WowheadCode(items, header)
+    local parts = {}
+    for _, v in ipairs(header or { 5, 16, 1, 60, 0, 0, 0, 0, 0 }) do parts[#parts + 1] = WowheadValue(v) end
+    parts[#parts + 1] = WowheadValue(#items)
+    for _, item in ipairs(items) do
+        parts[#parts + 1] = WowheadValue(item[3] and 1 or 0) .. WowheadValue(item[1]) .. WowheadValue(item[2])
+            .. (item[3] and WowheadValue(item[3]) or "")
+    end
+    return table.concat(parts)
+end
+
+test("importar: gear planner do Wowhead (exports reais, link e WHML)", function()
+    local Code = ns.GearPlanCode
+    -- Os quatro exports do usuario (Forever, paladino morto-vivo)
+    local link = "https://www.wowhead.com/forever/gear-planner/paladin/undead/"
+    local helm = Code:Parse(link .. "FQBgcAAAAABABy1A")
+    eq(helm and helm.kind, "wowhead", "link do gear planner")
+    eq(#helm.items, 1, "um item")
+    check(helm.items[1].slot == 1 and helm.items[1].id == 12640 and not helm.items[1].enchantSpell, "Lionheart Helm na cabeca")
+    local enchanted = Code:Parse(link .. "FQBgcAAAAABBBy1A1UY").items[1]
+    eq(enchanted.enchantSpell, 22840, "com Arcanum of Rapidity (feitico)")
+    local spaulders = Code:Parse(link .. "FQBgcAAAAABAD4vJ5").items[1]
+    check(spaulders.slot == 3 and spaulders.id == 226969, "Soulforge Spaulders (ID de 4 caracteres)")
+    local full = Code:Parse("[gear-planner=paladin/undead/FQBgcAAAAAQBBy1A1UYBCzgT8AosBAD4vJ5BF4vJ90oZAG4vJ7BH41ae1UYBI4vJ-0oXBJ4vJ68AhvwBK4vJ_8AgCWAL0ddAM46P2ANzJtAO1MRBP46P78AhfjBQpn0oiAS1aD]")
+    eq(full and #full.items, 16, "WHML: os 16 itens")
+    local slots, ids, enchants = {}, {}, {}
+    for _, item in ipairs(full.items) do
+        slots[#slots + 1], ids[#ids + 1] = item.slot, item.id
+        if item.enchantSpell then enchants[#enchants + 1] = item.enchantSpell end
+    end
+    eq(table.concat(slots, ","), "1,2,3,5,6,7,8,9,10,11,12,13,14,15,16,18", "espacos")
+    eq(table.concat(ids, ","), "12640,15411,226969,226973,226971,252606,226974,226970,226975,19325,272406,13965,22321,272411,647,23203", "itens")
+    eq(table.concat(enchants, ","), "22840,1249057,20025,22840,20023,1220624,1213622,1219587,20034", "feiticos dos encantamentos")
+    -- O codificador dos testes reproduz o do Wowhead
+    eq(WowheadCode({ { 1, 12640, 22840 } }), "FQBgcAAAAABBBy1A1UY", "codificador igual ao do Wowhead")
+    -- Cabecalho diferente (talentos...): acha a lista que fecha no fim
+    local other = Code:Parse(link .. WowheadCode({ { 1, 12640 }, { 3, 226969 } }, { 5, 16, 1, 60, 3, 7, 2 }))
+    eq(other and #other.items, 2, "cabecalho de outro tamanho")
+    -- Invalidos
+    eq(Code:Parse(link .. "FQBgcAAAAABABy1"), nil, "codigo cortado")
+    eq(Code:Parse(link .. "FQBgcAAAAABEBy1A"), nil, "flag desconhecida")
+    eq(Code:Parse(link .. "FQBgcAAAAABAB$1A"), nil, "caractere fora do alfabeto")
+end)
+
 -- ----- Planejador -----
 
 local GearPlan, GearWindow, GearSlots = ns.GearPlan, ns.GearWindow, ns.GearSlots
@@ -2075,13 +2139,48 @@ test("gear: exportar e importar planos (codigo e lista de itens)", function()
     GearWindow:ExportPlan()
     local edit = H.find(function(o) return S(o).kind == "EditBox" and S(o).parent == GearPlannerTextWindowScroll end)
     has(edit:GetText(), "GP1:", "codigo na caixa de texto")
+    -- Importar pela janela: codigo e nome juntos (o nome segue a sugestao ate o jogador digitar)
+    local Dialog = ns.GearImportDialog
     GearWindow:ImportPlan()
-    H.popup.editBox:SetText("1003")
-    StaticPopupDialogs[H.popup.which].OnAccept(H.popup, H.popup.data)
+    local d = Dialog:Parts()
+    check(Dialog:IsShown(), "janela aberta")
+    check(not d.import:IsEnabled(), "importar desligado sem codigo")
+    eq(d.hint:GetText(), "", "sem aviso com a caixa vazia")
+    d.code:SetText("nada")
+    check(not d.import:IsEnabled(), "codigo invalido: importar desligado")
+    has(d.hint:GetText(), L["Paste a plan code, a Wowhead gear planner link or a list of item IDs or links."], "aviso do invalido")
+    d.code:SetText("1003")
+    check(d.import:IsEnabled(), "codigo valido: importar ligado")
+    eq(d.hint:GetText(), "", "sem aviso")
+    eq(d.name:GetText(), L["Imported"] .. " (2)", "nome sugerido, livre")
+    H.script(d.code, "OnEnterPressed") -- Enter importa
+    check(not Dialog:IsShown(), "fecha ao importar")
     has(GearWindow:Parts().status:GetText(), string.format(L["Plan \"%s\" created: %d item(s) added, %d skipped."],
         L["Imported"] .. " (2)", 1, 0), "mensagem da importacao")
+    -- Nome digitado nao e sobrescrito pela sugestao
+    GearWindow:ImportPlan()
+    d.name:SetText("  My Import  ")
+    d.code:SetText("1003")
+    eq(d.name:GetText(), "  My Import  ", "nome digitado mantido")
+    H.script(d.import, "OnClick")
+    eq(GearPlan:Active().name, "My Import", "nome escolhido")
+    eq(select(3, Code:Import("1003", "My Import")), "My Import (2)", "nome escolhido repetido ganha (2)")
+    eq(select(3, Code:Import("1003", "   ")), L["Imported"] .. " (3)", "nome vazio usa o sugerido")
+    -- Nome apagado volta a seguir a sugestao; Esc fecha sem importar; reabrir comeca vazio
+    local plans = #GearPlan:Plans()
+    GearWindow:ImportPlan()
+    d.name:SetText("temp")
+    d.name:SetText("")
+    d.code:SetText("1003")
+    eq(d.name:GetText(), L["Imported"] .. " (4)", "apagado: volta a sugestao")
+    H.script(d.name, "OnEscapePressed")
+    check(not Dialog:IsShown(), "Esc fecha")
+    eq(#GearPlan:Plans(), plans, "nenhum plano criado")
+    GearWindow:ImportPlan()
+    check(d.code:GetText() == "" and d.name:GetText() == "", "reabre vazia")
+    Dialog:Hide()
     eq(GearWindow:ImportText("nada"), nil, "invalido pela janela")
-    has(GearWindow:Parts().status:GetText(), L["Paste a plan code or a list of item IDs or links."], "aviso do invalido")
+    has(GearWindow:Parts().status:GetText(), L["Paste a plan code, a Wowhead gear planner link or a list of item IDs or links."], "aviso do invalido")
     GearWindow:Hide()
 end)
 
@@ -2777,6 +2876,35 @@ test("gear: encantamentos de arma, escudo e longo alcance, so os que servem para
     GearWindow:Hide()
     UseData(EmptyData)
     E:Reset()
+end)
+
+test("importar: Wowhead cria o plano com itens e encantamentos (pelo feitico)", function()
+    ns.db.gearPlans = nil
+    UseData({ items = {}, npcs = {}, quests = {}, objects = {}, recipes = {}, zones = {}, l10n = {},
+        enchants = { [2544] = { "Healing +13", "" }, [1900] = { "Crusader", "" } },
+        enchantOptions = { { 22844, 2544, "1,7", "Arcanum of Focus", "u18330", 4, 0, 0 },
+                           { 20034, 1900, "16,17", "Enchant Weapon - Crusader", "p333", 2, 0, 0 } } })
+    ns.GearEnchants:Reset()
+    -- Elmo com Arcanum, espada com Crusader, escudo com um feitico que a base nao tem, camisa (espaco 4) fora
+    local code = WowheadCode({ { 1, 1001, 22844 }, { 16, 1012, 20034 }, { 17, 1011, 99999 }, { 4, 1003 } })
+    local added, skipped, name, missing = ns.GearPlanCode:Import("https://www.wowhead.com/forever/gear-planner/paladin/human/" .. code)
+    eq(added, 3, "tres itens")
+    eq(skipped, 1, "camisa fora")
+    eq(missing, 1, "um encantamento nao achado")
+    eq(name, "Wowhead", "nome do plano")
+    eq(GearPlan:Active().name, "Wowhead", "plano novo ativo")
+    check(GearPlan:Get(1).id == 1001 and GearPlan:Get(1).enchant == 2544 and GearPlan:Get(1).enchantSpell == 22844, "elmo com o Arcanum")
+    eq(GearPlan:Get(16).enchant, 1900, "espada com Crusader")
+    check(GearPlan:Get(17).id == 1011 and GearPlan:Get(17).enchant == nil, "escudo sem encantamento")
+    -- Mensagem na janela
+    GearWindow:Show()
+    GearWindow:ImportText("[gear-planner=paladin/human/" .. code .. "]")
+    has(GearWindow:Parts().status:GetText(), string.format(L["%d enchant(s) not found."], 1), "aviso do encantamento")
+    eq(GearPlan:Active().name, "Wowhead (2)", "segundo import com outro nome")
+    GearWindow:Hide()
+    ns.db.gearPlans = nil
+    UseData(EmptyData)
+    ns.GearEnchants:Reset()
 end)
 
 test("debug: /bis debug search testa nomes sem cache, varre a base e busca o texto", function()

@@ -6,7 +6,19 @@
 --             (no nome, "%", ":" e ";" viram %XX)
 --    Lista:   IDs e/ou links de itens separados por espaço, vírgula ou
 --             ponto e vírgula; cada item vai para o espaço do seu tipo.
---  Importar sempre cria um plano novo (os existentes não mudam).
+--    Wowhead: link do gear planner (wowhead.com/forever/gear-planner/<classe>/
+--             <raça>/<código>) ou o código WHML [gear-planner=<classe>/<raça>/
+--             <código>]. O código é base64 URL-safe; cada valor é um número de
+--             tamanho variável: os bits 1 do início do 1º caractere dizem quantos
+--             caracteres vêm depois, e cada tamanho soma o total dos menores
+--             (+32, +1056, +33824...). Cabeçalho de 9 valores (versão, nível...;
+--             talentos ignorados), quantidade de itens e, por item: flags (bit 1 =
+--             tem encantamento), espaço (numeração do jogo), ID do item e o
+--             feitiço do encantamento. Se o cabeçalho for outro, procura o ponto
+--             em que a lista de itens fecha exatamente no fim do código.
+--  Importar sempre cria um plano novo (os existentes não mudam), com o nome
+--  escolhido pelo jogador ou o sugerido (o do código GP1, "Wowhead" ou
+--  "Importado"; nome repetido ganha " (2)").
 --  Sem interface.
 -- ============================================================
 
@@ -41,10 +53,91 @@ function Code:Export(plan)
     return PREFIX .. ":" .. Escape(plan.name or "") .. ":" .. table.concat(parts, ";")
 end
 
---- Lê o texto: { kind = "code", name, items = { {slot, id} } } | { kind = "list", items = { {id, link} } } | nil.
+-- ----------------------------------------------------------------
+-- Gear planner do Wowhead
+-- ----------------------------------------------------------------
+
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+local B64_INDEX = {}
+for i = 1, #B64 do B64_INDEX[B64:sub(i, i)] = i - 1 end
+local WOWHEAD_HEADER = 9   -- valores antes da quantidade de itens
+local MAX_SLOT = 19
+
+local function HasBit(value, bit) return math.floor(value / 2 ^ bit) % 2 == 1 end
+
+--- Valor que começa em digits[pos]: valor, próxima posição (nil se o código acabar no meio).
+local function ReadValue(digits, pos)
+    local first = digits[pos]
+    if not first then return nil end
+    local extra = 0
+    while extra < 6 and HasBit(first, 5 - extra) do extra = extra + 1 end
+    if pos + extra > #digits then return nil end
+    local value = extra < 6 and first % 2 ^ (5 - extra) or 0
+    local offset = 0
+    for i = 1, extra do
+        value = value * 64 + digits[pos + i]
+        offset = offset + 2 ^ (5 * i)
+    end
+    return value + offset, pos + extra + 1
+end
+
+--- Lista de itens a partir de `pos`: só vale se fechar exatamente no fim do código.
+local function WowheadItems(digits, pos)
+    local count
+    count, pos = ReadValue(digits, pos)
+    if not count or count < 1 or count > MAX_SLOT then return nil end
+    local items = {}
+    for _ = 1, count do
+        local flags, slot, id, enchant
+        flags, pos = ReadValue(digits, pos)
+        if not flags or flags > 1 then return nil end -- flag desconhecida (gemas, sufixo...): não dá para seguir
+        slot, pos = ReadValue(digits, pos)
+        if not slot or slot < 1 or slot > MAX_SLOT then return nil end
+        id, pos = ReadValue(digits, pos)
+        if not id or id < 1 then return nil end
+        if flags == 1 then
+            enchant, pos = ReadValue(digits, pos)
+            if not enchant then return nil end
+        end
+        items[#items + 1] = { slot = slot, id = id, enchantSpell = enchant }
+    end
+    if pos ~= #digits + 1 then return nil end
+    return items
+end
+
+--- Código do gear planner do Wowhead (link ou WHML) -> { kind = "wowhead", items } ou nil.
+local function ParseWowhead(text)
+    local hash = text:match("gear%-planner[/=][%a%-]+/[%a%-]+/([%w%-_]+)")
+    if not hash then return nil end
+    local digits = {}
+    for i = 1, #hash do
+        local value = B64_INDEX[hash:sub(i, i)]
+        if not value then return nil end
+        digits[i] = value
+    end
+    local pos = 1
+    for _ = 1, WOWHEAD_HEADER do
+        if not pos then break end
+        local _, nextPos = ReadValue(digits, pos)
+        pos = nextPos
+    end
+    local items = pos and WowheadItems(digits, pos)
+    if not items then
+        -- Cabeçalho diferente (talentos...): o primeiro ponto em que a lista fecha certinho
+        for start = 1, #digits do
+            items = WowheadItems(digits, start)
+            if items then break end
+        end
+    end
+    return items and { kind = "wowhead", items = items } or nil
+end
+
+--- Lê o texto: { kind = "code", name, items = { {slot, id, enchant} } } | { kind = "wowhead", items =
+--- { {slot, id, enchantSpell} } } | { kind = "list", items = { {id, link} } } | nil.
 function Code:Parse(text)
     if type(text) ~= "string" then return nil end
     text = text:match("^%s*(.-)%s*$")
+    if text:find("gear-planner", 1, true) then return ParseWowhead(text) end
     local prefix, name, body = text:match("^(%w+):([^:]*):(.*)$")
     if prefix and ACCEPTED[prefix] then
         local items = {}
@@ -80,23 +173,45 @@ local function FreeName(base)
     return base
 end
 
---- Cria um plano a partir do texto. Devolve (adicionados, pulados, nome) ou nil, motivo.
-function Code:Import(text)
+--- Nome base do texto: o do código GP1, "Wowhead" ou nil (vira "Importado").
+local function BaseName(parsed)
+    return parsed.kind == "code" and parsed.name or (parsed.kind == "wowhead" and "Wowhead") or nil
+end
+
+--- Nome sugerido para importar o texto (livre: "Nome (2)" se já existir); nil se o texto não for válido.
+function Code:SuggestedName(text)
+    local parsed = self:Parse(text)
+    return parsed and FreeName(BaseName(parsed)) or nil
+end
+
+--- Cria um plano a partir do texto, com o nome escolhido (vazio = o sugerido; repetido ganha "(2)").
+--- Devolve (adicionados, pulados, nome, encantamentos não achados) ou nil, motivo.
+function Code:Import(text, chosenName)
     local parsed = self:Parse(text)
     if not parsed then return nil, "invalid" end
-    local name = FreeName(parsed.kind == "code" and parsed.name or nil)
+    local typed = type(chosenName) == "string" and chosenName:match("^%s*(.-)%s*$") or ""
+    local name = FreeName(typed ~= "" and typed or BaseName(parsed))
     if not ns.GearPlan:Create(name) then return nil, "invalid" end
-    local added, skipped = 0, 0
+    local added, skipped, missingEnchants = 0, 0, 0
     for _, item in ipairs(parsed.items) do
         local equipLoc = item.id and ns.GearItems:Basic(item.link or item.id)
         local slot = equipLoc and ns.GearPlan:Place({ id = item.id, link = item.link, equipLoc = equipLoc }, item.slot)
         if slot then
             added = added + 1
-            -- Plano novo: o espaço vem sem encantamento; aplica o do código (se houver)
-            ns.GearPlan:SetEnchant(slot, item.enchant, item.enchant and ns.GearEnchants:SpellFor(slot, item.enchant))
+            -- Plano novo: o espaço vem sem encantamento; aplica o do código (GP1: nº; Wowhead: feitiço)
+            if item.enchantSpell then
+                local option = ns.GearEnchants:BySpell(slot, item.enchantSpell)
+                if option then
+                    ns.GearPlan:SetEnchant(slot, option.enchant, option.spell)
+                else
+                    missingEnchants = missingEnchants + 1
+                end
+            else
+                ns.GearPlan:SetEnchant(slot, item.enchant, item.enchant and ns.GearEnchants:SpellFor(slot, item.enchant))
+            end
         else
             skipped = skipped + 1
         end
     end
-    return added, skipped, name
+    return added, skipped, name, missingEnchants
 end

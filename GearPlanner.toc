@@ -49,6 +49,7 @@ Gear\GearSlotButton.lua
 Gear\GearSourceView.lua
 Gear\GearSearch.lua
 Gear\GearSearchPopup.lua
+Gear\GearImportDialog.lua
 Gear\GearEnchants.lua
 Gear\GearStatsPanel.lua
 Gear\GearTab.lua

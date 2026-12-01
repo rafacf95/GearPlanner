@@ -157,6 +157,13 @@ function Enchants:SpellFor(slotID, enchantID)
     end
 end
 
+--- A opção do espaço que usa o feitiço (planos importados do Wowhead guardam o feitiço).
+function Enchants:BySpell(slotID, spellID)
+    for _, option in ipairs(self:Options(slotID)) do
+        if option.spell == spellID then return option end
+    end
+end
+
 --- A opção escolhida (pelo feitiço; senão a primeira com o encantamento).
 function Enchants:Option(slotID, enchantID, spellID)
     local fallback

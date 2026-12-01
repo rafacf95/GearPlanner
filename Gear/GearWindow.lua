@@ -52,7 +52,6 @@ local ROTATE_SPEED = 0.01
 local COALESCE_SECONDS = 0.1
 local NAME_POPUP, DELETE_POPUP = "WOWUTILITIES_GEAR_PLAN_NAME", "WOWUTILITIES_GEAR_PLAN_DELETE"
 local NOTE_POPUP = "WOWUTILITIES_GEAR_NOTE"
-local IMPORT_POPUP = "WOWUTILITIES_GEAR_IMPORT"
 local ITEM_EVENTS = { "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }
 
 local content, window -- quadro do conteúdo; janela própria (reserva)
@@ -427,7 +426,6 @@ local function RegisterPopups()
     if type(StaticPopupDialogs) ~= "table" or StaticPopupDialogs[NAME_POPUP] then return end
     StaticPopupDialogs[NAME_POPUP] = TextPopup(OKAY or "OK", 40)
     StaticPopupDialogs[NOTE_POPUP] = TextPopup(OKAY or "OK", 200)
-    StaticPopupDialogs[IMPORT_POPUP] = TextPopup(L["Import"], 4000)
     StaticPopupDialogs[DELETE_POPUP] = {
         text = L["Delete the plan \"%s\"?"], button1 = L["Delete"], button2 = CANCEL or "Cancel",
         OnAccept = function(_, data) if data and data.onAccept then data.onAccept() end end,
@@ -471,19 +469,24 @@ function Window:ExportPlan()
 end
 
 --- Cria um plano novo a partir de um código ou de uma lista de IDs/links.
-function Window:ImportText(text)
-    local added, skipped, name = ns.GearPlanCode:Import(text)
+--- Importa `text` como plano novo chamado `name` (vazio = o nome sugerido).
+function Window:ImportText(text, name)
+    local added, skipped, name, missingEnchants = ns.GearPlanCode:Import(text, name)
     if not added then
-        SetStatus(L["Paste a plan code or a list of item IDs or links."], true)
+        SetStatus(L["Paste a plan code, a Wowhead gear planner link or a list of item IDs or links."], true)
         return nil
     end
-    SetStatus(string.format(L["Plan \"%s\" created: %d item(s) added, %d skipped."], name, added, skipped), skipped > 0)
+    local message = string.format(L["Plan \"%s\" created: %d item(s) added, %d skipped."], name, added, skipped)
+    if missingEnchants and missingEnchants > 0 then
+        message = message .. " " .. string.format(L["%d enchant(s) not found."], missingEnchants)
+    end
+    SetStatus(message, skipped > 0 or (missingEnchants or 0) > 0)
     return added
 end
 
 function Window:ImportPlan()
-    AskText(IMPORT_POPUP, L["Paste a plan code, or item IDs or links separated by spaces:"], "",
-        function(text) Window:ImportText(text) end)
+    -- Uma janela só: o código e o nome do plano novo (que já vem com o sugerido)
+    ns.GearImportDialog:Open(function(text, name) Window:ImportText(text, name) end)
 end
 
 function Window:DeletePlan()
