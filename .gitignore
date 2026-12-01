@@ -24,3 +24,6 @@ __pycache__/
 
 # Textos para publicar (descricao do CurseForge etc.): ficam so na maquina do autor
 html/
+
+# Cache das fontes de dados do extrator (tools/extract_data.py)
+tools/.cache/

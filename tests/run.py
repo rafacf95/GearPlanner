@@ -75,6 +75,12 @@ def main(argv):
         fails, passes = run_variant(variant, files, verbose)
         print("  testes: %d | FALHAS: %d" % (passes + fails, fails))
         total += fails
+    if not filters or any(f in "extrator" for f in filters):
+        sys.path.insert(0, HERE)
+        import test_extract
+        fails, passes = test_extract.run(verbose)
+        print("== extrator\n  testes: %d | FALHAS: %d" % (passes + fails, fails))
+        total += fails
     print("TOTAL DE FALHAS: %d" % total)
     return 1 if total else 0
 

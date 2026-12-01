@@ -29,7 +29,8 @@ ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'", "\n"
 
 def lua_files():
     for base, dirs, files in os.walk(ROOT):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "tests"]
+        # Data/ = base embutida gerada (nomes do jogo, não texto da interface); tools/ = scripts
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("tests", "tools", "Data")]
         for name in files:
             if name.endswith(".lua"):
                 full = os.path.join(base, name)
