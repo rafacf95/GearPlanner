@@ -2072,6 +2072,25 @@ test("gear: soma dos atributos do plano e diferenca para o equipado", function()
     eq(lines[2].value, "3 |cffff5050(-5)|r", "perda em vermelho")
     eq(lines[#lines].label, L["Weapon damage per second"], "dps no fim")
     eq(lines[#lines].value, "50.5 |cff40d040(+50.5)|r", "dps com uma casa")
+    -- Linhas e rodape dentro da rolagem; o rodape fica depois da ultima linha (nao por cima)
+    local parts = ns.GearStatsPanel:Parts()
+    eq(S(parts.scroll).kind, "ScrollFrame", "painel com rolagem")
+    local lastRow = parts.rows[#lines]
+    eq(S(lastRow.label).parent, parts.content, "linha dentro da rolagem")
+    eq(S(parts.footer).parent, parts.content, "rodape dentro da rolagem")
+    local _, _, _, _, rowY = lastRow.label:GetPoint(1)
+    local _, _, _, _, footerY = parts.footer:GetPoint(1)
+    check(footerY < rowY - 14, "rodape abaixo da ultima linha")
+    check(parts.content:GetHeight() > -footerY, "altura da rolagem inclui o rodape")
+    -- Muitos atributos: todos entram (a rolagem cuida da altura)
+    local many = {}
+    for i = 1, 25 do many[i] = { label = "Stat " .. i, plan = i, delta = 0 } end
+    local rowsFn = ns.GearStats.Rows
+    ns.GearStats.Rows = function() return many, { plan = 0, equipped = 0, delta = 0 } end
+    ns.GearStatsPanel:Refresh()
+    eq(#ns.GearStatsPanel:Lines(), 25, "sem corte de linhas")
+    ns.GearStats.Rows = rowsFn
+    ns.GearStatsPanel:Refresh()
     -- Plano vazio
     GearPlan:Clear(1); GearPlan:Clear(5); GearPlan:Clear(16)
     ns.GearStatsPanel:Refresh()
