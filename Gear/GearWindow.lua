@@ -52,7 +52,6 @@ local ROTATE_SPEED = 0.01
 local COALESCE_SECONDS = 0.1
 local NAME_POPUP, DELETE_POPUP = "WOWUTILITIES_GEAR_PLAN_NAME", "WOWUTILITIES_GEAR_PLAN_DELETE"
 local NOTE_POPUP = "WOWUTILITIES_GEAR_NOTE"
-local IMPORT_POPUP = "WOWUTILITIES_GEAR_IMPORT"
 local ITEM_EVENTS = { "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }
 
 local content, window -- quadro do conteúdo; janela própria (reserva)
@@ -427,7 +426,6 @@ local function RegisterPopups()
     if type(StaticPopupDialogs) ~= "table" or StaticPopupDialogs[NAME_POPUP] then return end
     StaticPopupDialogs[NAME_POPUP] = TextPopup(OKAY or "OK", 40)
     StaticPopupDialogs[NOTE_POPUP] = TextPopup(OKAY or "OK", 200)
-    StaticPopupDialogs[IMPORT_POPUP] = TextPopup(L["Import"], 4000)
     StaticPopupDialogs[DELETE_POPUP] = {
         text = L["Delete the plan \"%s\"?"], button1 = L["Delete"], button2 = CANCEL or "Cancel",
         OnAccept = function(_, data) if data and data.onAccept then data.onAccept() end end,
@@ -487,16 +485,8 @@ function Window:ImportText(text, name)
 end
 
 function Window:ImportPlan()
-    -- Duas etapas: o código e depois o nome do plano novo (já com o sugerido)
-    AskText(IMPORT_POPUP, L["Paste a plan code, a Wowhead gear planner link, or item IDs or links separated by spaces:"], "",
-        function(text)
-            local suggested = ns.GearPlanCode:SuggestedName(text)
-            if not suggested then
-                SetStatus(L["Paste a plan code, a Wowhead gear planner link or a list of item IDs or links."], true)
-                return
-            end
-            AskText(NAME_POPUP, L["Name of the imported plan:"], suggested, function(name) Window:ImportText(text, name) end)
-        end)
+    -- Uma janela só: o código e o nome do plano novo (que já vem com o sugerido)
+    ns.GearImportDialog:Open(function(text, name) Window:ImportText(text, name) end)
 end
 
 function Window:DeletePlan()
