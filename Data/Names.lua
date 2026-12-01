@@ -2,7 +2,7 @@
 --  Data/Names.lua (GERADO por tools/extract_data.py; não editar à mão)
 --  Pesquisa pelo nome: [itemID] = nome em inglês (equipáveis do Questie + itens que só o EG
 --  conhece) e [itemID] = nível do item.
---  Fontes: QuestieDB 1.1.7 (01902c6c35cc), GPLv3;
+--  Fontes: QuestieDB 1.1.8 (04f6d2784a11), GPLv3;
 --  EG Link Forever (1.60.1.70205..1.60.1.71139), CC BY 4.0: Data from Efficient Games
 --  (https://efficient.games), licensed under CC BY 4.0. Dados alterados:
 --  selecionados, juntados entre versões e resumidos.
@@ -13564,9 +13564,9 @@ D.names = {
 [285279]="Cracked Blacksmith Hammer",
 [285280]="Mithril Blacksmith Hammer",
 [285281]="Arcanite Blacksmith Hammer",
-[285282]="Jagged Knives of the Bandit",
-[285283]="Serrated Axes of Intellect",
-[285284]="Balanced Knives of the Bandit",
+[285282]="Jagged Knives of Frost Protection",
+[285283]="Serrated Axes of the Champion",
+[285284]="Balanced Knives of the Gorilla",
 [285292]="Dull Sawblade",
 [285326]="Leafre's Ring of Armor Piercing",
 [285327]="Kirin Tor Tabard",

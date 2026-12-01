@@ -2034,6 +2034,8 @@ local function FakeStats()
         [1009] = { ITEM_MOD_STRENGTH_SHORT = 12, ITEM_MOD_STAMINA_SHORT = 3, RESISTANCE0_NAME = 100 },
         [1007] = { ITEM_MOD_INTELLECT_SHORT = 4 },
         [1010] = { ITEM_MOD_STRENGTH_SHORT = 20, ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 50.5 },
+        -- Lionheart Helm no Forever: +2% de crítico e +2% de acerto (o jogo dá o índice)
+        [12640] = { ITEM_MOD_STRENGTH_SHORT = 18, ITEM_MOD_CRIT_RATING_SHORT = 28, ITEM_MOD_HIT_RATING_SHORT = 20 },
     }
     local item = C_Item
     set("C_Item", setmetatable({ GetItemStats = function(link)
@@ -2072,7 +2074,7 @@ test("gear: soma dos atributos do plano e diferenca para o equipado", function()
     eq(lines[1].label, "Strength", "linha da forca")
     eq(lines[1].value, "42 |cff40d040(+27)|r", "valor e diferenca em verde")
     eq(lines[2].value, "3 |cffff5050(-5)|r", "perda em vermelho")
-    eq(lines[#lines].label, L["Weapon damage per second"], "dps no fim")
+    eq(lines[#lines].label, L["Weapon DPS"], "dps no fim")
     eq(lines[#lines].value, "50.5 |cff40d040(+50.5)|r", "dps com uma casa")
     -- Linhas e rodape dentro da rolagem; o rodape fica depois da ultima linha (nao por cima)
     local parts = ns.GearStatsPanel:Parts()
@@ -2091,6 +2093,38 @@ test("gear: soma dos atributos do plano e diferenca para o equipado", function()
     ns.GearStats.Rows = function() return many, { plan = 0, equipped = 0, delta = 0 } end
     ns.GearStatsPanel:Refresh()
     eq(#ns.GearStatsPanel:Lines(), 25, "sem corte de linhas")
+    -- Critico e acerto: o jogo da o indice (14 = 1% de critico, 10 = 1% de acerto); o painel mostra a porcentagem
+    check(ns.GearStats.IsPercent("ITEM_MOD_CRIT_RATING_SHORT") and ns.GearStats.IsPercent("ITEM_MOD_SPELL_HIT_RATING_SHORT")
+        and not ns.GearStats.IsPercent("ITEM_MOD_DEFENSE_SKILL_RATING_SHORT"), "critico e acerto em porcentagem; defesa nao")
+    ns.GearStats.Rows = function()
+        return { { label = "Crit", plan = 2, delta = 1, percent = true },
+                 { label = "Hit", plan = 1.5, delta = -0.5, percent = true },
+                 { label = "Dodge", plan = 0, delta = -1, percent = true } }, { plan = 0, equipped = 0, delta = 0 }
+    end
+    ns.GearStatsPanel:Refresh()
+    lines = ns.GearStatsPanel:Lines()
+    eq(lines[1].value, "2% |cff40d040(+1%)|r", "critico somado em porcentagem")
+    eq(lines[2].value, "1.5% |cffff5050(-0.5%)|r", "meio por cento com uma casa")
+    eq(lines[3].value, "0% |cffff5050(-1%)|r", "zero por cento")
+    ns.GearStats.Rows = rowsFn
+    -- Indice -> porcentagem, com o encantamento (base embutida em porcentagem: 1 = 1%) somado
+    eq(ns.GearStats.Display("ITEM_MOD_CRIT_RATING_SHORT", 112), 8, "112 de indice = 8% de critico")
+    eq(ns.GearStats.Display("ITEM_MOD_HIT_RATING_SHORT", 60), 6, "60 de indice = 6% de acerto")
+    eq(ns.GearStats.Display("ITEM_MOD_STRENGTH_SHORT", 18), 18, "forca nao muda")
+    UseData({ items = {}, quests = {}, objects = {}, recipes = {}, zones = {}, l10n = {}, npcs = {},
+        enchants = { [2717] = { "Attack Power +26 and +1% Critical Strike",
+                                "ITEM_MOD_ATTACK_POWER_SHORT=26,ITEM_MOD_CRIT_RATING_SHORT=1" } },
+        enchantOptions = {}, enchantItems = {} })
+    ns.GearEnchants:Reset()
+    GearPlan:Place({ id = 12640, equipLoc = "INVTYPE_HEAD" })
+    GearPlan:Active().items[1].enchant = 2717
+    local byKey = {}
+    for _, row in ipairs(ns.GearStats:Rows()) do byKey[row.key] = row end
+    eq(byKey.ITEM_MOD_CRIT_RATING_SHORT.plan, 3, "2% do elmo + 1% do encantamento")
+    eq(byKey.ITEM_MOD_HIT_RATING_SHORT.plan, 2, "2% de acerto do elmo")
+    check(byKey.ITEM_MOD_CRIT_RATING_SHORT.percent and not byKey.ITEM_MOD_STRENGTH_SHORT.percent, "so critico/acerto em %")
+    UseData(EmptyData)
+    ns.GearEnchants:Reset()
     ns.GearStats.Rows = rowsFn
     ns.GearStatsPanel:Refresh()
     -- Plano vazio
@@ -2752,7 +2786,8 @@ test("gear: encantamentos nos espacos pequenos (lista, filtro, escolher, origem,
     local E = ns.GearEnchants
     E:Reset()
     -- Dados
-    check(E:HasSlot(8) and E:HasSlot(2) and not E:HasSlot(11) and not E:HasSlot(6), "pes e pescoco sim; anel e cintura nao")
+    check(E:HasSlot(8) and E:HasSlot(2) and E:HasSlot(3) and not E:HasSlot(11) and not E:HasSlot(6),
+        "pes, pescoco e ombros sim; anel e cintura nao")
     local options = E:Options(8)
     eq(#options, 3, "tres opcoes nos pes")
     eq(options[1].enchant .. "," .. options[2].enchant .. "," .. options[3].enchant, "1887,8481,929", "ordem pelo efeito")
@@ -2763,9 +2798,12 @@ test("gear: encantamentos nos espacos pequenos (lista, filtro, escolher, origem,
     -- Tela: espacos pequenos do lado de dentro, so nos 9 espacos
     GearWindow:Show()
     local parts = GearWindow:Parts()
-    check(parts.enchantButtons[1] and parts.enchantButtons[8] and not parts.enchantButtons[11]
-        and not parts.enchantButtons[3], "cabeca e pes sim; anel e ombros nao")
-    local point, relative, relativePoint = parts.enchantButtons[1]:GetPoint(1)
+    local point, relative, relativePoint
+    check(parts.enchantButtons[1] and parts.enchantButtons[8] and parts.enchantButtons[3]
+        and not parts.enchantButtons[11] and not parts.enchantButtons[6], "cabeca, ombros e pes sim; anel e cintura nao")
+    point, relative, relativePoint = parts.enchantButtons[3]:GetPoint(1)
+    check(point == "LEFT" and relativePoint == "RIGHT" and relative == parts.buttons[3], "ombros: a direita do espaco")
+    point, relative, relativePoint = parts.enchantButtons[1]:GetPoint(1)
     check(point == "LEFT" and relativePoint == "RIGHT" and relative == parts.buttons[1], "coluna esquerda: a direita do espaco")
     point, relative, relativePoint = parts.enchantButtons[8]:GetPoint(1)
     check(point == "RIGHT" and relativePoint == "LEFT" and relative == parts.buttons[8], "coluna direita: a esquerda do espaco")

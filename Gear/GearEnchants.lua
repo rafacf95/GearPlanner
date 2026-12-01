@@ -21,7 +21,7 @@ local Enchants = {}
 ns.GearEnchants = Enchants
 
 -- Cintura (6) sem encantamento (pedido do usuário; os "Tinker" de Engenharia ficam de fora)
-local SLOTS = { [1] = true, [2] = true, [15] = true, [5] = true, [9] = true, [10] = true, [7] = true,
+local SLOTS = { [1] = true, [2] = true, [3] = true, [15] = true, [5] = true, [9] = true, [10] = true, [7] = true,
                 [8] = true, [16] = true, [17] = true, [18] = true }
 -- Tipo de equipamento -> bit da máscara de inventário das tabelas do cliente
 local INVTYPE = { INVTYPE_HEAD = 1, INVTYPE_NECK = 2, INVTYPE_SHOULDER = 3, INVTYPE_BODY = 4, INVTYPE_CHEST = 5,

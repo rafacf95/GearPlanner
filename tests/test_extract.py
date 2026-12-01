@@ -86,6 +86,7 @@ def make_questie(folder):
         108: ({1: "Formula: Enchant Boots - Test Agility", 12: 9, 13: 8}, {14: [2]}),
         109: ({1: "Test Armor Kit", 12: 0, 13: 8}, {14: [2]}),
         110: ({1: "Scroll of Test Agility", 12: 0, 13: 8}, {}),
+        111: ({1: "Test Signet", 12: 0, 13: 8}, {6: [11]}),       # aplica no ombro; o item 112 não existe
         400: ({1: "Glove Box", 12: 15, 13: 0}, {}),
     }
     entity("Item", items)
@@ -195,15 +196,18 @@ def make_wago(folder, build):
                           "EffectMiscValue_0", "EffectMiscValue_1", "EffectTriggerSpell"],
           [(1, 500, 0, 53, 0, 0, 1887, 0, 0), (2, 13823, 0, 6, 29, 7, 1, 0, 0),
            (3, 600, 0, 53, 0, 0, 8481, 0, 0), (4, 700, 0, 53, 0, 0, 1887, 0, 0),
-           (5, 800, 0, 53, 0, 0, 1887, 0, 0), (6, 900, 0, 53, 0, 0, 1887, 0, 0)])
+           (5, 800, 0, 53, 0, 0, 1887, 0, 0), (6, 900, 0, 53, 0, 0, 1887, 0, 0),
+           (7, 1000, 0, 53, 0, 0, 1887, 0, 0), (8, 1100, 0, 53, 0, 0, 1887, 0, 0)])
     boots, kit = 1 << 8, (1 << 5) | (1 << 7) | (1 << 8) | (1 << 10) | (1 << 20)
     table("SpellEquippedItems", ["ID", "SpellID", "EquippedItemClass", "EquippedItemInvTypes", "EquippedItemSubclass"],
           [(1, 500, 4, boots, 0), (2, 600, 4, kit, 0), (3, 700, 4, boots, 0),
            (4, 800, 2, 0, (1 << 1) | (1 << 8)),   # arma de duas mãos (machado, espada)
-           (5, 900, 4, 0, 1 << 6)])               # escudo
+           (5, 900, 4, 0, 1 << 6),                # escudo
+           (6, 1000, 4, 1 << 3, 0), (7, 1100, 4, 1 << 3, 0)])   # ombro
     table("SpellName", ["ID", "Name_lang"],
           [(500, "Enchant Boots - Test Agility"), (600, "Test Armor Kit"), (700, "QAEnchant Boots"),
-           (800, "Enchant 2H Weapon - Test"), (900, "Enchant Shield - Test")])
+           (800, "Enchant 2H Weapon - Test"), (900, "Enchant Shield - Test"),
+           (1000, "Test Signet"), (1100, "Unknown Rune")])
     header = ["ID", "Name_lang", "Effect_0", "Effect_1", "Effect_2", "EffectPointsMin_0", "EffectPointsMin_1",
               "EffectPointsMin_2", "EffectArg_0", "EffectArg_1", "EffectArg_2"]
     table("SpellItemEnchantment", header,
@@ -213,8 +217,8 @@ def make_wago(folder, build):
           [(1887, "Agilidade +7", 3, 0, 0, 0, 0, 0, 13823, 0, 0)])
     table("SkillLineAbility", ["ID", "SkillLine", "Spell", "MinSkillLineRank"],
           [(1, 333, 500, 1), (2, 333, 800, 1), (3, 333, 900, 1)])
-    table("ItemEffect", ["ID", "TriggerType", "SpellID"], [(1, 6, 500), (2, 0, 600), (3, 0, 500)])
-    table("ItemXItemEffect", ["ID", "ItemEffectID", "ItemID"], [(1, 1, 108), (2, 2, 109), (3, 3, 110)])
+    table("ItemEffect", ["ID", "TriggerType", "SpellID"], [(1, 6, 500), (2, 0, 600), (3, 0, 500), (4, 0, 1000), (5, 0, 1100)])
+    table("ItemXItemEffect", ["ID", "ItemEffectID", "ItemID"], [(1, 1, 108), (2, 2, 109), (3, 3, 110), (4, 4, 111), (5, 5, 112)])
 
 
 # ----------------------------------------------------------------------------
@@ -313,7 +317,9 @@ def run(verbose=False):
               options[2] if len(options) > 2 else None)
         check("escudo: a mão secundária", options[3][2] == "17" and options[3][7] == 64,
               options[3] if len(options) > 3 else None)
-        check("feitiço de teste (QA) fora", len(options) == 4, len(options))
+        check("ombro pelo item que aplica", len(options) > 4 and options[4][:5] == (1000, 1887, "3", "Test Signet", "u111"),
+              options[4] if len(options) > 4 else None)
+        check("feitiço de teste (QA) e item que não existe fora", len(options) == 5, len(options))
         e1887, e8481 = D["enchants"][1887], D["enchants"][8481]
         check("efeito por feitiço passivo", tuple(e1887.values()) == ("Agility +7", "ITEM_MOD_AGILITY_SHORT=7"),
               tuple(e1887.values()))

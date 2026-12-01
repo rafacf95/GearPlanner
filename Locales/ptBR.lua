@@ -49,7 +49,7 @@ ns.RegisterLocale("ptBR", {
     ["Install the Dungeon Journal or Questie addon to see where items come from. Items you loot or get from quests will also show here as you play."] = "Instale o addon Dungeon Journal ou o Questie para ver de onde vêm os itens. Os itens que você saquear ou receber de quests também passam a aparecer aqui enquanto você joga.",
     ["Plan stats"] = "Atributos do plano",
     ["Item stats and enchants (no set bonuses). In brackets: difference to what you have equipped."] = "Atributos dos itens e encantamentos (sem bônus de conjunto). Entre parênteses: diferença para o que você tem equipado.",
-    ["Weapon damage per second"] = "Dano por segundo das armas",
+    ["Weapon DPS"] = "DPS das armas",
     ["No items in the plan."] = "Nenhum item no plano.",
     ["Gear planner"] = "Planejador de equipamento",
     ["Plan your best in slot gear."] = "Planeje seu melhor equipamento (BiS).",
