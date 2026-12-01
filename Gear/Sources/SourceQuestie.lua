@@ -94,10 +94,16 @@ local function Quests(db, quests, out)
         if type(name) == "string" then
             local finished = Query(db, "QueryQuestSingle", quest, "finishedBy")
             local npc = type(finished) == "table" and type(finished[1]) == "table" and finished[1][1]
+            -- Itens que a quest pede: 3º grupo dos objetivos ({ {itemID, texto}, ... })
+            local objectives = Query(db, "QueryQuestSingle", quest, "objectives")
+            local required = {}
+            for _, item in ipairs(type(objectives) == "table" and type(objectives[3]) == "table" and objectives[3] or {}) do
+                if type(item) == "table" and type(item[1]) == "number" then required[#required + 1] = item[1] end
+            end
             out[#out + 1] = { kind = "quest", questID = quest, questName = name,
                 giver = npc and Query(db, "QueryNPCSingle", npc, "name") or nil,
                 races = Query(db, "QueryQuestSingle", quest, "requiredRaces"),
-                classes = Query(db, "QueryQuestSingle", quest, "requiredClasses") }
+                classes = Query(db, "QueryQuestSingle", quest, "requiredClasses"), required = required }
         end
     end
 end

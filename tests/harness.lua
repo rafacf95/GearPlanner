@@ -2442,6 +2442,76 @@ test("gear: origem por topicos em cartoes (quest, vendedor, drop) e sem a outra 
     Sources:Reset()
 end)
 
+test("gear: item melhorado por quest mostra o item original e de onde ele vem (Tier 0 -> 0.5)", function()
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function() return false end })
+    ns.GearSourceJournal:Reset()
+    FakeBuiltin()
+    local D = ns.GearData
+    -- A quest pede um berloque (mesmo espaco: e o original) e um elmo (outro espaco: nao e)
+    D.items[1004] = "q7100"
+    D.items[1006] = "d10486:5"
+    D.quests[7100] = { "Upgrade Quest", 9000, 0, 0, 0, 0, "1001,1006" }
+    D.names = { [1006] = "Trinket C" }
+    ns.GearSourceBuiltin:Reset()
+    Sources:Reset()
+    local drop = string.format(L["Drop: %s"], "Risen Warrior (5%)") .. " (Scholomance)"
+    has(Joined(1004), string.format(L["Upgrade of: %s"], "Trinket C") .. " (" .. drop .. ")", "linha da tooltip")
+    check(not Joined(1004):find("Helm of Testing", 1, true) and not Joined(1004):find("#1001", 1, true),
+        "o elmo (outro espaco) nao e o original")
+    local detail = Sources:Detail(1004)
+    eq(detail.topics[2].title, L["Original item"], "topico depois de Quest")
+    eq(detail.topics[2].cards[1].name, "Trinket C", "nome do original")
+    eq(detail.topics[2].cards[1].giver, drop, "de onde vem embaixo")
+    eq(#Sources:Lookup(1006), 1, "o original nao aponta para si mesmo")
+    -- Caixa: o item vem dentro de uma caixa que e a recompensa da quest (luvas e cinto do Tier 0.5)
+    D.items[1005] = "c900"
+    D.items[900] = "q7100"
+    D.items[1003] = "c901" -- caixa sem origem conhecida
+    D.containers = { [900] = "Trinket Box", [901] = "Empty Box" }
+    ns.GearSourceBuiltin:Reset()
+    Sources:Reset()
+    local inside = string.format(L["Inside: %s"], "Trinket Box")
+    has(Joined(1005), string.format(L["Quest: %s"], "Upgrade Quest") .. " (Thrall) — " .. inside, "quest da caixa")
+    has(Joined(1005), string.format(L["Upgrade of: %s"], "Trinket C"), "original pela quest da caixa")
+    detail = Sources:Detail(1005)
+    eq(detail.topics[1].cards[1].giver, "Thrall\n" .. inside, "cartao da quest com a caixa embaixo")
+    eq(detail.topics[2].cards[1].name, "Trinket C", "item original pela caixa")
+    eq(Joined(1003), string.format(L["Container: %s"], "Empty Box"), "caixa sem origem: so o nome")
+    -- Diario: requiredItems da quest (com o nome do diario)
+    UseData(EmptyData)
+    FakeDataAddons()
+    local journal = rawget(_G, "ForeverDungeonJournal_NS")
+    table.insert(journal.DB.Scholomance.quests, { id = 8955, name = "Anthion's Parting Words", faction = "Both",
+        requiredItems = { { 1003, "Chestguard", 3 } }, rewardItems = { { 1009, "Leather Vest", 4 } } })
+    ns.GearSourceJournal:Reset()
+    Sources:Reset()
+    has(Joined(1009), string.format(L["Upgrade of: %s"], "Chestguard") .. " ("
+        .. string.format(L["%s — trash (%s)"], "Scholomance", "Risen Warrior / Risen Protector"), "original pelo diario")
+    -- Questie: 3o grupo dos objetivos
+    set("ForeverDungeonJournal_NS", nil)
+    local db = rawget(_G, "QuestieLoader"):ImportModule("QuestieDB")
+    local itemQuery, questQuery = db.QueryItemSingle, db.QueryQuestSingle
+    db.QueryItemSingle = function(id, key)
+        if id == 1008 and key == "questRewards" then return { 8000 } end
+        return itemQuery(id, key)
+    end
+    db.QueryQuestSingle = function(id, key)
+        if id == 8000 then
+            return ({ name = "Robe Upgrade", objectives = { nil, nil, { { 1009, "Leather Vest" } } } })[key]
+        end
+        return questQuery(id, key)
+    end
+    ns.GearSourceJournal:Reset()
+    Sources:Reset()
+    has(Joined(1008), string.format(L["Upgrade of: %s"], "#1009"), "original pelo Questie (robe = peito)")
+    UseData(EmptyData)
+    ns.GearSourceJournal:Reset()
+    Sources:Reset()
+end)
+
 test("gear: janela de profissao ensina os itens feitos (todas as receitas, aprendidas ou nao)", function()
     ns.db.gearLearned = nil
     FakeDataAddons()
@@ -2509,7 +2579,143 @@ test("debug: /bis debug profession le a janela de profissao (API antiga)", funct
     check(not text:find("section error", 1, true), "secoes sem erro")
 end)
 
-for _, sub in ipairs({ "gear", "charframe", "data", "profession" }) do
+test("gear: pesquisa pelo nome (regras: idiomas, acentos, ordem, so equipamento, espaco)", function()
+    UseData({ items = {}, npcs = {}, quests = {}, objects = {}, recipes = {}, zones = {},
+        names = { [1001] = "Helm of Testing", [1002] = "Healing Potion", [1004] = "Trinket A", [1005] = "Trinket B",
+                  [1006] = "Trinket C", [1010] = "Great Hammer" },
+        levels = { [1001] = 60, [1004] = 50, [1005] = 62, [1006] = 40 },
+        l10n = { items = { [1001] = "Elmo de Teste", [1004] = "Berloque da Ação" } } })
+    local Search = ns.GearSearch
+    Search:Reset()
+    check(not Search:IsQuery("1001"), "numero e ID, nao pesquisa")
+    check(not Search:IsQuery(H.link(1001)), "link nao e pesquisa")
+    check(not Search:IsQuery("he"), "menos de 3 letras")
+    check(Search:IsQuery(" hel "), "3 letras")
+    eq(Search.Normalize("Berloque da AÇÃO D'Arc"), "berloque da acao darc", "sem maiusculas, acentos e apostrofo")
+    local list = Search:Find("testing helm")
+    eq(#list, 1, "palavras em qualquer ordem")
+    eq(list[1].id, 1001, "o elmo")
+    eq(list[1].name, "Elmo de Teste", "mostra o nome traduzido")
+    eq(list[1].level, 60, "com o nivel")
+    eq(list[1].equipLoc, "INVTYPE_HEAD", "e o tipo")
+    eq(Search:Find("elmo")[1].id, 1001, "acha pelo nome traduzido")
+    eq(Search:Find("acao")[1].id, 1004, "sem acento acha o acentuado")
+    eq(#Search:Find("potion"), 0, "so equipamento")
+    local ids = {}
+    for _, r in ipairs(Search:Find("trinket")) do ids[#ids + 1] = r.id end
+    eq(table.concat(ids, ","), "1005,1004,1006", "maior nivel primeiro")
+    eq(Search:Find("hammer great")[1].id, 1010, "comeca com a palavra ou nao, acha")
+    eq(#Search:Find("trinket", 1), 0, "espaco da cabeca: nenhum berloque")
+    eq(#Search:Find("trinket", 13), 3, "espaco de berloque: todos")
+    -- O nome do jogo (cache) vence o da base
+    local item = C_Item
+    local copy = { GetItemNameByID = function(id) if id == 1001 then return "Helm (client)" end end }
+    for key, fn in pairs(item) do copy[key] = fn end
+    set("C_Item", copy)
+    eq(Search:Find("testing")[1].name, "Helm (client)", "nome do cache")
+    set("C_Item", item)
+    UseData(EmptyData)
+    Search:Reset()
+end)
+
+test("gear: caixa do planejador abre os resultados ao lado; setas, Enter, clique, Esc e rolagem", function()
+    ns.db.gearPlans = nil
+    local names, levels = { [1004] = "Trinket A", [1005] = "Trinket B", [1006] = "Trinket C", [1010] = "Great Hammer",
+                            [1007] = "Band" }, { [1004] = 50, [1005] = 62, [1006] = 40 }
+    for i = 1, 12 do -- anéis extras para a rolagem
+        H.items[5000 + i] = { name = "Ring " .. i, equipLoc = "INVTYPE_FINGER", ilvl = 10, quality = 2, classID = 4, subClassID = 0 }
+        names[5000 + i] = "Ring " .. i
+    end
+    UseData({ items = {}, npcs = {}, quests = {}, objects = {}, recipes = {}, zones = {}, names = names, levels = levels,
+        l10n = {} })
+    ns.GearSearch:Reset()
+    local Popup = ns.GearSearchPopup
+    GearWindow:Show()
+    local parts = GearWindow:Parts()
+    local function Type(text)
+        parts.input:SetText(text)
+        H.script(parts.input, "OnTextChanged", true)
+    end
+    Type("tri")
+    Type("trink") -- digitando rapido: so a ultima pesquisa roda
+    check(not Popup:IsShown(), "espera a pausa na digitacao")
+    H.advance(0.25)
+    check(Popup:IsShown(), "resultados abertos")
+    local pp = Popup:Parts()
+    local _, relative, relativePoint = pp.frame:GetPoint(1)
+    check(relative == parts.frame and relativePoint == "TOPRIGHT", "ao lado do planejador")
+    eq(pp.rows[1].name:GetText(), "Trinket B", "primeiro resultado")
+    eq(pp.rows[1].level:GetText(), "62", "nivel na linha")
+    eq(pp.rows[1].icon:GetTexture(), "icon1005", "icone sem cache")
+    eq(pp.footer:GetText(), string.format(L["%d result(s)"], 3), "quantos")
+    -- Setas + Enter: escolhe o segundo
+    H.script(parts.input, "OnArrowPressed", "DOWN")
+    eq(Popup:Parts().cursor, 2, "seta para baixo")
+    H.script(parts.input, "OnEnterPressed")
+    eq(GearPlan:Get(13).id, 1004, "Enter adiciona o marcado")
+    check(not Popup:IsShown(), "fecha ao adicionar")
+    eq(parts.input:GetText(), "", "caixa limpa")
+    -- Clique
+    Type("hammer")
+    H.advance(0.25)
+    H.script(Popup:Parts().rows[1], "OnClick")
+    eq(GearPlan:Get(16).id, 1010, "clique adiciona")
+    -- Espaco selecionado: so o que cabe nele
+    H.script(parts.buttons[11], "OnClick", "LeftButton")
+    Type("trinket")
+    H.advance(0.25)
+    eq(Popup:Parts().footer:GetText(), L["No items found."], "berloque nao cabe no anel")
+    -- Rolagem: 12 aneis, 10 linhas
+    Type("ring")
+    H.advance(0.25)
+    eq(Popup:Parts().footer:GetText(), string.format(L["%d result(s)"], 12), "doze aneis")
+    for _ = 1, 11 do H.script(parts.input, "OnArrowPressed", "DOWN") end
+    eq(Popup:Parts().offset, 2, "a seta rola a lista")
+    H.script(Popup:Parts().frame, "OnMouseWheel", 1)
+    eq(Popup:Parts().offset, 1, "a roda do mouse rola")
+    -- Esc: primeiro fecha a lista, depois tira o foco
+    parts.input:SetFocus()
+    H.script(parts.input, "OnEscapePressed")
+    check(not Popup:IsShown(), "Esc fecha a lista")
+    check(parts.input:HasFocus(), "sem tirar o foco")
+    H.script(parts.input, "OnEscapePressed")
+    check(not parts.input:HasFocus(), "segundo Esc tira o foco")
+    -- ID volta a ser so ID; fechar o planejador fecha a lista
+    Type("ring")
+    H.advance(0.25)
+    Type("1001")
+    H.advance(0.25)
+    check(not Popup:IsShown(), "numero fecha a lista")
+    Type("ring")
+    H.advance(0.25)
+    GearWindow:Hide()
+    check(not Popup:IsShown(), "fecha com o planejador")
+    for i = 1, 12 do H.items[5000 + i] = nil end
+    ns.db.gearPlans = nil
+    UseData(EmptyData)
+    ns.GearSearch:Reset()
+end)
+
+test("debug: /bis debug search testa nomes sem cache, varre a base e busca o texto", function()
+    FakeBuiltin()
+    local names = { [1001] = "Helm of Testing", [1003] = "Chestguard", [2000] = "Plans: Short Sword" }
+    local item = C_Item
+    local copy = { GetItemNameByID = function(id) return names[id] end }
+    for key, fn in pairs(item) do copy[key] = fn end -- tabela comum, como no jogo (o diagnóstico usa rawget)
+    set("C_Item", copy)
+    local text = table.concat(ns.DebugSearch:Report("  HELM "), "\n")
+    has(text, "C_Item.GetItemNameByID               yes", "API do nome presente")
+    has(text, "C_Item.GetItemQualityByID            MISSING", "API ausente marcada")
+    has(text, "  1001 | Helm of Testing | Helm of Testing", "amostra com o nome")
+    has(text, "items 8 | with a name now 3 | without 5 | errors 0", "contagem da varredura")
+    has(text, 'search "helm": 1 matches', "busca sem maiusculas e sem espacos")
+    has(text, "    1001 Helm of Testing (INVTYPE_HEAD)", "resultado com o espaco")
+    check(not text:find("section error", 1, true), "secoes sem erro")
+    set("C_Item", item)
+    UseData(EmptyData)
+end)
+
+for _, sub in ipairs({ "gear", "charframe", "data", "profession", "search" }) do
     test("debug: /bis debug " .. sub .. " gera o relatorio sem falhar", function()
         SlashCmdList.GEARPLANNER("debug " .. sub)
         local edit = H.find(function(o) return S(o).kind == "EditBox" and S(o).parent == GearPlannerTextWindowScroll end)

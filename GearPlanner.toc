@@ -24,6 +24,7 @@ Data\Items.lua
 Data\Npcs.lua
 Data\Quests.lua
 Data\Places.lua
+Data\Names.lua
 Data\L10n_ptBR.lua
 
 UI\Widgets.lua
@@ -44,6 +45,8 @@ Gear\GearStats.lua
 Gear\GearPlanCode.lua
 Gear\GearSlotButton.lua
 Gear\GearSourceView.lua
+Gear\GearSearch.lua
+Gear\GearSearchPopup.lua
 Gear\GearStatsPanel.lua
 Gear\GearTab.lua
 Gear\GearWindow.lua
@@ -55,3 +58,4 @@ Debug\DebugGear.lua
 Debug\DebugCharFrame.lua
 Debug\DebugData.lua
 Debug\DebugProfession.lua
+Debug\DebugSearch.lua

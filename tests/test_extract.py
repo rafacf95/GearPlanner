@@ -75,13 +75,15 @@ def make_questie(folder):
                 lines.append("## X-%s-%d-%d: %s" % (name, id_, idx, b64(value)))
 
     items = {
-        100: ({1: "Boss Blade", 12: 2, 13: 7}, {2: [1], 6: [10]}),
+        100: ({1: "Boss Blade", 9: 60, 12: 2, 13: 7}, {2: [1], 6: [10]}),
         105: ({1: "Boss Boots", 12: 4, 13: 2}, {2: [1]}),
         101: ({1: "Iron Helm", 12: 4, 13: 4}, {}),
         102: ({1: "Plans: Iron Helm", 12: 9, 13: 4}, {14: [2]}),
         103: ({1: "Common Ring", 12: 4, 13: 0}, {2: [21, 22, 23, 24, 25, 26, 27]}),
         104: ([ "Old Reward", None, None, None, None, None, None, None, None, None, None, 4, 1], {6: [11]}),
         106: ({1: "Potion", 12: 0, 13: 1}, {2: [1]}),
+        107: ({1: "Boxed Gloves", 12: 4, 13: 4}, {4: [400]}),     # vem dentro da caixa 400
+        400: ({1: "Glove Box", 12: 15, 13: 0}, {}),
     }
     entity("Item", items)
     npcs = {
@@ -94,7 +96,8 @@ def make_questie(folder):
     entity("Npc", npcs)
     quests = {
         9: ({1: "Quest Nine", 6: 0}, {}),
-        10: ({1: "Quest Ten", 6: 178, 7: 2}, {2: [[2], []], 3: [[4], []], 13: [9]}),
+        10: ({1: "Quest Ten", 6: 178, 7: 2}, {2: [[2], []], 3: [[4], []], 13: [9],
+                                              10: [None, None, [[105, None, 0], [106, None, 0]]]}),
         11: ({1: "Quest Eleven"}, {}),
     }
     entity("Quest", quests)
@@ -108,6 +111,9 @@ def make_questie(folder):
     lines.append("## X-l10n-ptBR-Npc-1: " + block[:half])      # valor em pedaços
     lines.append("## X-l10n-ptBR-Npc-2: " + block[half:])
     quest_ids = sorted(quests)
+    item_ids = sorted(items)
+    lines.append("## X-l10n-ptBR-Item: " + base64.b64encode(zlib.compress(cbor(
+        [[("Lâmina do Chefe" if i == 100 else None) for i in item_ids]]))).decode())
     lines.append("## X-l10n-ptBR-Quest: " + base64.b64encode(zlib.compress(cbor(
         [[("Missão Dez" if q == 10 else None) for q in quest_ids]]))).decode())
     os.makedirs(folder)
@@ -148,12 +154,17 @@ def make_eglink(repo):
     put("1.60.1.100", "encounters.json", {"encounters": {"7": {"name": "Big Boss", "bosses": [8]}}})
     put("1.60.1.100", "quests.enUS.json", {"quests": {
         "11": {"title": "Quest Eleven (old)", "rewards": {"items": [{"itemId": 999, "count": 1}]}},
+        "13": {"title": "Box Quest", "objectives": [{"type": "item", "objectId": 105}],
+               "rewards": {"items": [{"itemId": 400, "count": 1}]}},
         "12": {"title": "Forever Quest", "raceMask": "FFFFFFFFFFFFFFFF", "nextQuestId": 13,
+               "objectives": [{"type": "item", "objectId": 101}, {"type": "monster", "objectId": 3}],
                "rewards": {"choices": [{"itemId": 300, "count": 1}]}},
     }})
     put("1.60.1.100", "creature_details.enUS.json", {"creatures": {
         "3": {"name": "Forever Mob", "classification": 1}, "8": {"name": "Big Boss", "classification": 1}}})
     put("1.60.1.100", "object_details.enUS.json", {"objects": {"500": {"name": "Old Chest"}}})
+    put("1.60.1.100", "item_hotfixes.enUS.json", {"items": {"300": {"status": "valid", "name": "Forever Ring"},
+                                                             "302": {"status": "invalid"}}})
     put("1.60.1.100", "npcs.json", {"npcs": {"6": {"name": "Forever Giver", "side": "Alliance", "takes": {"12": {}}},
                                             "7": {"name": "Forever Starter", "offers": {"12": {}}}}})
     # Versão mais nova: o título novo vence
@@ -172,7 +183,7 @@ def load_data(out_dir, locale):
     lua = lua51.LuaRuntime(unpack_returned_tuples=True)
     lua.execute('function GetLocale() return "%s" end' % locale)
     ns = lua.table()
-    for name in ("Data.lua", "Items.lua", "Npcs.lua", "Quests.lua", "Places.lua", "L10n_ptBR.lua"):
+    for name in ("Data.lua", "Items.lua", "Npcs.lua", "Quests.lua", "Places.lua", "Names.lua", "L10n_ptBR.lua"):
         with open(os.path.join(out_dir, name), encoding="utf-8") as fh:
             chunk = lua.execute("return function(src, ns) return assert(loadstring(src))('GearPlanner', ns) end")
             chunk(fh.read(), ns)
@@ -223,9 +234,10 @@ def run(verbose=False):
         check("facção amiga do EG (side)", npcs[6][4] == "A", npcs[6][4])
         # quests: chain, quem recebe, máscaras, título mais novo e cadeia pelo nextQuestId
         q10 = tuple(quests[10].values())
-        check("quest do Questie com chain e quem inicia", q10 == ("Quest Ten", 4, 178, 2, 9, 2), q10)
+        check("quest do Questie com chain, quem inicia e o equipamento que pede (poção fora)",
+              q10 == ("Quest Ten", 4, 178, 2, 9, 2, "105"), q10)
         check("ancestral da chain incluído", quests[9][1] == "Quest Nine")
-        check("quest do EG: quem recebe e raças (todas = 0)", tuple(quests[12].values()) == ("Forever Quest", 6, 0, 0, 0, 7),
+        check("quest do EG: quem recebe e raças (todas = 0)", tuple(quests[12].values()) == ("Forever Quest", 6, 0, 0, 0, 7, "101"),
               tuple(quests[12].values()))
         check("NPCs que recebem e iniciam entram na tabela", all(npcs[n] is not None for n in (4, 6, 7)))
         check("objeto com nome do EG", D["objects"][500] == "Old Chest")
@@ -233,6 +245,18 @@ def run(verbose=False):
         # traduções: valor em pedaços e só no cliente ptBR
         check("tradução de NPC (pedaços)", D["l10n"]["npcs"][1] == "Chefe Um")
         check("tradução de quest", D["l10n"]["quests"][10] == "Missão Dez")
+        # pesquisa pelo nome: equipáveis do Questie (com nível), itens só do EG; receita/poção fora
+        names, levels = D["names"], D["levels"]
+        check("nome para pesquisa", names[100] == "Boss Blade" and levels[100] == 60, (names[100], levels[100]))
+        check("equipável sem origem também entra", names[101] == "Iron Helm")
+        check("item só do EG pelo nome do servidor", names[300] == "Forever Ring" and levels[300] is None)
+        check("receita e poção fora da pesquisa", names[102] is None and names[106] is None)
+        check("nome do item em ptBR", D["l10n"]["items"][100] == "Lâmina do Chefe")
+        # caixa: o item aponta a caixa; a caixa tem a própria origem (a quest, que pede o original)
+        check("item dentro de caixa", items[107] == "c400", items[107])
+        check("origem da caixa", items[400] == "q13~e", items[400])
+        check("nome da caixa", D["containers"][400] == "Glove Box")
+        check("quest da caixa com o equipamento que pede", quests[13][7] == "105", quests[13][7])
         D_en = load_data(out, "enUS")
         check("sem traduções fora do ptBR", D_en["l10n"]["npcs"] is None)
         with open(os.path.join(out, "Items.lua"), encoding="utf-8") as fh:
