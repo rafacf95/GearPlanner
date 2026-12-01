@@ -60,6 +60,7 @@ end
 
 local function Merge(list)
     local out, quests, npcIDs, names, bosses = {}, {}, {}, {}, {}
+    local crafted = false -- a receita (base) vence o "feito por" aprendido na janela de profissão
     local function Cover(id, name)
         if id then npcIDs[id] = true end
         if type(name) == "string" then names[name:lower()] = true end
@@ -106,6 +107,9 @@ local function Merge(list)
                 Cover(npc.id, npc.name)
             end
             if #left > 0 then out[#out + 1] = { kind = "drop", place = entry.place, who = left } end
+        elseif entry.kind == "craft" then
+            if not (entry.learned and crafted) then out[#out + 1] = entry end
+            crafted = true
         elseif entry.kind == "looted" then
             if not Covered(nil, entry.who) then out[#out + 1] = entry end
             Cover(nil, entry.who)
@@ -183,6 +187,8 @@ local FORMAT = {
 
 --- Crafting: "Feito (Ferraria): Plans: X — origem da receita; outra origem".
 FORMAT.craft = function(e)
+    -- Aprendido na janela de profissão: só a profissão (receita de treinador ou de item)
+    if not e.recipeID and e.profession then return string.format(L["Crafted (%s)"], e.profession) end
     local name = e.recipeName or ("#" .. tostring(e.recipeID))
     local text = e.profession and string.format(L["Crafted (%s): %s"], e.profession, name)
         or string.format(L["Crafted: %s"], name)
@@ -298,15 +304,20 @@ function Sources:Detail(id)
             if okChain and status then lines[#lines + 1] = ChainFull(status) end
         end
     end
-    -- Há um addon de dados ligado? (sem nenhum, a coluna explica como ter as origens)
+    -- Há um addon de dados ligado? E a base embutida? (sem nada, a coluna explica como ter as origens)
     local external = (ns.Config:Get("gear.sourceJournal") and journal:Available())
         or (ns.Config:Get("gear.sourceQuestie") and ns.GearSourceQuestie:Available())
-    return { dungeons = dungeons, lines = lines, external = external and true or false }
+    return { dungeons = dungeons, lines = lines, external = external and true or false,
+        builtin = ns.GearSourceBuiltin:Available() and true or false }
 end
 
---- Situação das fontes externas, para a página de opções.
+--- Situação das fontes, para a página de opções.
 function Sources:JournalDetected() return ns.GearSourceJournal:Available() end
 function Sources:QuestieDetected() return ns.GearSourceQuestie:Available() end
+function Sources:BuiltinVersion()
+    local data = ns.GearData
+    return type(data) == "table" and type(data.version) == "string" and data.version or nil
+end
 
 ns.Bus:Subscribe("GEAR_SOURCES_CHANGED", function() Sources:Reset() end)
 ns.Bus:Subscribe("CONFIG_CHANGED", function(path)

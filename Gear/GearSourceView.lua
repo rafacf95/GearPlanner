@@ -177,9 +177,15 @@ function View:Render(parent, width, itemName, detail, note, hint)
     local lines = {}
     for _, line in ipairs(detail.lines) do lines[#lines + 1] = line end
     if #detail.dungeons == 0 and #lines == 0 then
-        -- Sem addon de dados o jogo não informa a origem: explica em vez de "desconhecida"
-        lines[1] = detail.external and L["Unknown source."]
-            or L["Install the Dungeon Journal or Questie addon to see where items come from. Items you loot or get from quests will also show here as you play."]
+        -- Ninguém sabe: com addon de dados, "desconhecida"; só com a base embutida, sugere o diário
+        -- (raids e dungeons do Forever); sem nada, explica como ter as origens
+        if detail.external then
+            lines[1] = L["Unknown source."]
+        elseif detail.builtin then
+            lines[1] = L["Unknown source. The ForeverDungeonJournal addon may know it (raids and Forever dungeons)."]
+        else
+            lines[1] = L["Install the Dungeon Journal or Questie addon to see where items come from. Items you loot or get from quests will also show here as you play."]
+        end
     end
     if note then lines[#lines + 1] = string.format(L["Note: %s"], note) end
     text:SetText(table.concat(lines, "\n"))

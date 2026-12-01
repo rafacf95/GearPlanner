@@ -31,7 +31,13 @@ local ROWS = {
     { text = Detected(function() return ns.GearItemSources:JournalDetected() end), indent = 1 },
     { checkbox = "gear.sourceQuestie", label = L["Use the Questie addon"] },
     { text = Detected(function() return ns.GearItemSources:QuestieDetected() end), indent = 1 },
-    { checkbox = "gear.sourceLearned", label = L["Learn sources while playing (loot and quests)"] },
+    { checkbox = "gear.sourceBuiltin", label = L["Use the built-in data (works without other addons)"] },
+    { text = function()
+        local version = ns.GearItemSources:BuiltinVersion()
+        return version and string.format(L["Data from QuestieDB and EG Link Forever (%s)."], version)
+            or L["Not installed."]
+    end, indent = 1 },
+    { checkbox = "gear.sourceLearned", label = L["Learn sources while playing (loot, quests and profession windows)"] },
     { checkbox = "gear.showChains", label = L["Show quest chains (steps done and the next one)"] },
     { text = L["Sources show in the planner, for the selected slot. Quests for another faction or class are hidden."] },
 }

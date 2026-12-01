@@ -5,10 +5,15 @@
 --  - janela de saque (LOOT_OPENED): item -> criatura e lugar;
 --  - janela de quest no NPC (QUEST_DETAIL/QUEST_COMPLETE): recompensas;
 --  - registro de quests (QUEST_LOG_UPDATE, agrupado): recompensas de
---    cada quest, lidas por GetQuestLogRewardInfo/ChoiceInfo(i, questID).
+--    cada quest, lidas por GetQuestLogRewardInfo/ChoiceInfo(i, questID);
+--  - janela de profissão (TRADE_SKILL_LIST_UPDATE, agrupado): todas as
+--    receitas da profissão, aprendidas ou não (C_TradeSkillUI.GetAllRecipeIDs
+--    + GetRecipeOutputItemData), viram "feito por <profissão>" — cobre as
+--    receitas de treinador, que não têm item de receita na base embutida.
 --  Só guarda equipamento (o que cabe num espaço do planejador), na conta
 --  toda: ns.db.gearLearned[itemID] = { loot = { [chave] = { who, place } },
---  quests = { [questID] = nome } }. Opção gear.sourceLearned.
+--  quests = { [questID] = nome }, craft = { profession, recipe } }.
+--  Opção gear.sourceLearned.
 -- ============================================================
 
 local _, ns = ...
@@ -18,7 +23,8 @@ ns.GearSourceLearned = Source
 
 local MAX_ENTRIES = 5      -- origens guardadas por item e por tipo
 local SCAN_DELAY = 2       -- segundos para agrupar QUEST_LOG_UPDATE
-local scanQueued = false
+local PROFESSION_DELAY = 1 -- segundos para agrupar TRADE_SKILL_LIST_UPDATE
+local scanQueued, professionQueued = false, false
 
 local function Enabled() return ns.Config:Get("gear.sourceLearned") == true end
 
@@ -64,6 +70,16 @@ function Source:RememberLoot(id, who, place)
     return true
 end
 
+--- Item feito por uma profissão (nome traduzido do cliente) pela receita `recipe` (ID).
+function Source:RememberCraft(id, profession, recipe)
+    if type(id) ~= "number" or type(profession) ~= "string" or profession == "" or not IsGear(id) then return false end
+    local store = Store(id)
+    if not store or (store.craft and store.craft.profession == profession) then return false end
+    store.craft = { profession = profession, recipe = recipe }
+    Changed()
+    return true
+end
+
 function Source:Lookup(id)
     if not Enabled() then return {} end
     local store = ns.db and ns.db.gearLearned and ns.db.gearLearned[id]
@@ -76,6 +92,9 @@ function Source:Lookup(id)
         out[#out + 1] = { kind = "looted", who = loot.who, place = loot.place }
     end
     table.sort(out, function(a, b) return tostring(a.questID or a.who) < tostring(b.questID or b.who) end)
+    if type(store.craft) == "table" and store.craft.profession then
+        out[#out + 1] = { kind = "craft", profession = store.craft.profession, learned = true }
+    end
     return out
 end
 
@@ -145,6 +164,35 @@ function Source:ScanQuestLog()
     end
 end
 
+--- Receitas da profissão aberta (todas, aprendidas ou não) -> item feito.
+function Source:ScanProfession()
+    professionQueued = false
+    if not Enabled() then return end
+    local ui = rawget(_G, "C_TradeSkillUI")
+    if type(ui) ~= "table" or type(ui.GetAllRecipeIDs) ~= "function" then return end
+    if type(ui.IsTradeSkillReady) == "function" and ns.SafeCall(ui.IsTradeSkillReady) == false then return end
+    local info = type(ui.GetBaseProfessionInfo) == "function" and ns.SafeCall(ui.GetBaseProfessionInfo)
+    local profession = type(info) == "table" and info.professionName
+    if type(profession) ~= "string" or profession == "" then return end
+    local ids = ns.SafeCall(ui.GetAllRecipeIDs)
+    if type(ids) ~= "table" then return end
+    for _, recipe in ipairs(ids) do
+        local output = type(ui.GetRecipeOutputItemData) == "function" and ns.SafeCall(ui.GetRecipeOutputItemData, recipe)
+        local itemID = type(output) == "table" and output.itemID
+        if type(itemID) == "number" then self:RememberCraft(itemID, profession, recipe) end
+    end
+end
+
+local function QueueProfession()
+    if professionQueued then return end
+    professionQueued = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(PROFESSION_DELAY, function() Source:ScanProfession() end)
+    else
+        Source:ScanProfession()
+    end
+end
+
 local function QueueScan()
     if scanQueued then return end
     scanQueued = true
@@ -160,11 +208,13 @@ events:SetScript("OnEvent", function(_, event)
     if not Enabled() then return end
     if event == "LOOT_OPENED" then pcall(OnLoot)
     elseif event == "QUEST_DETAIL" or event == "QUEST_COMPLETE" then pcall(OnQuestWindow)
-    elseif event == "QUEST_LOG_UPDATE" then QueueScan() end
+    elseif event == "QUEST_LOG_UPDATE" then QueueScan()
+    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_LIST_UPDATE" then QueueProfession() end
 end)
 
 ns.Bus:Subscribe("READY", function()
-    for _, event in ipairs({ "LOOT_OPENED", "QUEST_DETAIL", "QUEST_COMPLETE", "QUEST_LOG_UPDATE" }) do
+    for _, event in ipairs({ "LOOT_OPENED", "QUEST_DETAIL", "QUEST_COMPLETE", "QUEST_LOG_UPDATE",
+                             "TRADE_SKILL_SHOW", "TRADE_SKILL_LIST_UPDATE" }) do
         pcall(events.RegisterEvent, events, event)
     end
 end)

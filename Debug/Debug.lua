@@ -1,7 +1,7 @@
 -- ============================================================
 --  Debug.lua
 --  /bis debug <subsistema> — diagnósticos registrados por outros arquivos
---                            (gear, charframe). Só leem; os relatórios
+--                            (gear, charframe, data, profession). Só leem; os relatórios
 --                            abrem numa janela de texto para copiar e colar.
 --  Fora do fluxo normal do addon. Só em inglês.
 -- ============================================================
@@ -37,4 +37,5 @@ ns.Commands:Register("debug", function(arg)
     else
         print("|cff66ccffGear Planner|r: /bis debug " .. table.concat(names, " | "))
     end
-end, "diagnostics for bug reports (/bis debug gear [item ids or links] [q<questID>], /bis debug charframe)")
+end, "diagnostics for bug reports (/bis debug gear [item ids or links] [q<questID>], /bis debug charframe, "
+    .. "/bis debug data [item ids or links], /bis debug profession)")

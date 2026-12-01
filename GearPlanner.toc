@@ -53,3 +53,5 @@ UI\Options.lua
 Debug\Debug.lua
 Debug\DebugGear.lua
 Debug\DebugCharFrame.lua
+Debug\DebugData.lua
+Debug\DebugProfession.lua

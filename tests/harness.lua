@@ -1600,7 +1600,7 @@ test("gear: pagina nas Opcoes do jogo (caixas gravam, travam desligado e /bis op
         if S(o).kind == "CheckButton" and S(o).parent == panel then boxes[#boxes + 1] = o end
         return false
     end)
-    eq(#boxes, 6, "seis opcoes")
+    eq(#boxes, 7, "sete opcoes (com a base embutida)")
     check(boxes[1]:GetChecked(), "ligado marcado")
     boxes[1]:SetChecked(false)
     H.script(boxes[1], "OnClick")
@@ -1904,7 +1904,12 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     ns.GearSourceJournal:Reset()
     Sources:Reset()
     GearWindow:Refresh()
+    has(View:Text(), L["Unknown source. The ForeverDungeonJournal addon may know it (raids and Forever dungeons)."],
+        "so com a base embutida: sugere o diario")
+    ns.Config:Set("gear.sourceBuiltin", false)
+    GearWindow:Refresh()
     has(View:Text(), L["Install the Dungeon Journal or Questie addon to see where items come from. Items you loot or get from quests will also show here as you play."], "dica sem addons")
+    ns.Config:Set("gear.sourceBuiltin", true)
     GearWindow:Hide()
     ns.GearSourceJournal:Reset()
     Sources:Reset()
@@ -2305,7 +2310,74 @@ test("addon: nenhum frame ouve COMBAT_LOG_EVENT_UNFILTERED (acao protegida no Fo
     end
 end)
 
-for _, sub in ipairs({ "gear", "charframe" }) do
+test("gear: janela de profissao ensina os itens feitos (todas as receitas, aprendidas ou nao)", function()
+    ns.db.gearLearned = nil
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    ns.GearSourceJournal:Reset()
+    FakeBuiltin()
+    local ready = false
+    local outputs = { [501] = 1003, [502] = 1012, [503] = 1002 } -- 1002 = pocao (nao entra)
+    set("C_TradeSkillUI", {
+        IsTradeSkillReady = function() return ready end,
+        GetBaseProfessionInfo = function() return { professionName = "Tailoring", professionID = 197 } end,
+        GetAllRecipeIDs = function() return { 501, 502, 503 } end,
+        GetRecipeOutputItemData = function(id) return { itemID = outputs[id] } end,
+    })
+    H.fire("TRADE_SKILL_SHOW")
+    H.advance(1.1)
+    eq(ns.db.gearLearned, nil, "janela ainda carregando: nada")
+    ready = true
+    H.fire("TRADE_SKILL_LIST_UPDATE")
+    H.fire("TRADE_SKILL_LIST_UPDATE") -- agrupado
+    H.advance(1.1)
+    eq(ns.db.gearLearned[1003].craft.profession, "Tailoring", "item feito guardado")
+    eq(ns.db.gearLearned[1003].craft.recipe, 501, "com a receita")
+    eq(ns.db.gearLearned[1002], nil, "pocao nao e guardada")
+    has(Joined(1003), string.format(L["Crafted (%s)"], "Tailoring"), "origem: feito pela profissao")
+    -- O item que a base ja sabe pela receita: so a linha da receita
+    local text = Joined(1012)
+    has(text, "Plans: Short Sword", "a receita da base")
+    check(not text:find(string.format(L["Crafted (%s)"], "Tailoring"), 1, true), "sem repetir o aprendido")
+    ns.db.gearLearned = nil
+    UseData(EmptyData)
+end)
+
+test("debug: /bis debug data mostra a base, as fontes e a origem dos itens pedidos", function()
+    FakeDataAddons()
+    FakeBuiltin()
+    local ids = ns.DebugData:Parse("1001 |cnIQ3:|Hitem:1012::::|h[Short Sword]|h|r 1001")
+    eq(#ids, 2, "ids sem repetir, link do Forever")
+    eq(ids[1] .. "," .. ids[2], "1012,1001", "id do link primeiro, depois os numeros")
+    local text = table.concat(ns.DebugData:Report(ids), "\n")
+    has(text, "== Built-in data ==", "secao da base")
+    has(text, "items 8 | npcs 6 | quests 3", "contagens")
+    has(text, "builtin  true | true", "fonte embutida ativa")
+    has(text, "built-in raw: d1853:12.5,v500", "texto bruto da base")
+    has(text, "journal: boss place=Scholomance who=Darkmaster Gandling", "o que o diario devolve")
+    has(text, "builtin: craft", "crafting na base")
+    has(text, "  > ", "linhas finais")
+    check(not text:find("error", 1, true), "sem erro")
+    UseData(EmptyData)
+    ns.GearSourceJournal:Reset()
+end)
+
+test("debug: /bis debug profession le a janela de profissao (API antiga)", function()
+    set("GetTradeSkillLine", function() return "Blacksmithing", 300, 300 end)
+    set("GetNumTradeSkills", function() return 2 end)
+    set("GetTradeSkillInfo", function(i) if i == 1 then return "Armor", "header" end return "Lionheart Helm", "optimal" end)
+    set("GetTradeSkillItemLink", function(i) if i == 2 then return H.link(1001) end end)
+    local text = table.concat(ns.DebugProfession:Report(), "\n")
+    has(text, "GetNumTradeSkills                        yes", "API antiga presente")
+    has(text, "GetTradeSkillLine: Blacksmithing | 300 | 300", "profissao aberta")
+    has(text, "2 info: Lionheart Helm | optimal", "receita")
+    has(text, "Helm of Testing", "item feito")
+    has(text, "C_TradeSkillUI.GetAllRecipeIDs           MISSING", "API nova ausente")
+    check(not text:find("section error", 1, true), "secoes sem erro")
+end)
+
+for _, sub in ipairs({ "gear", "charframe", "data", "profession" }) do
     test("debug: /bis debug " .. sub .. " gera o relatorio sem falhar", function()
         SlashCmdList.GEARPLANNER("debug " .. sub)
         local edit = H.find(function(o) return S(o).kind == "EditBox" and S(o).parent == GearPlannerTextWindowScroll end)
