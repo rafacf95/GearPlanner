@@ -1,0 +1,18 @@
+# Configuração do empacotador (BigWigsMods/packager) para o CurseForge e o GitHub Releases.
+# Questie e ForeverDungeonJournal são dependências OPCIONAIS: o jogador as instala à parte,
+# portanto este arquivo não declara externals.
+package-as: GearPlanner
+
+# Fora do zip distribuído (continuam no repositório)
+ignore:
+  - .github
+  - .gitignore
+  - .gitattributes
+  - .pkgmeta
+  - CLAUDE.md
+  - README.md
+  - CHANGELOG.md
+  - tests
+  - tools
+  - dist
+  - html

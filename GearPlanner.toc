@@ -3,6 +3,8 @@
 ## Notes: Plan your best in slot gear on the character window: plans per character, what you already own, where each item drops (dungeon boss, trash, quest chain, vendor) and stat totals. WoW Forever only.
 ## Notes-ptBR: Planeje seu equipamento ideal (BiS) na janela de personagem: planos por personagem, o que você já tem, onde cada item cai (boss, trash, chain de quests, vendedor) e a soma de atributos. Somente WoW Forever.
 ## Author: rafacf95
+## X-Website: https://github.com/rafacf95/GearPlanner
+## X-Curse-Project-ID: 1844801
 ## Version: @project-version@
 ## SavedVariables: GearPlannerDB
 ## OptionalDeps: Questie, ForeverDungeonJournal
