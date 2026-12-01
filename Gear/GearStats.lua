@@ -25,6 +25,18 @@ local ORDER = {
     "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT", "ITEM_MOD_DODGE_RATING_SHORT", "ITEM_MOD_PARRY_RATING_SHORT",
     "ITEM_MOD_BLOCK_RATING_SHORT", "ITEM_MOD_BLOCK_VALUE_SHORT",
 }
+-- Atributos que o tooltip mostra em porcentagem ("Aumenta em 1% a chance de acerto crítico"). O
+-- GetItemStats do Forever devolve o índice (rating), com conversão fixa (não depende do nível; tooltips do
+-- stat_scan do EG Link: Frost Tiger Blade 14 = 1,0% de crítico, Twin Blades 200 = 20% de acerto, Smotts'
+-- Compass 12 = 1% de esquiva, Fletcher's Gloves 15 = 1% de aparo, Steel Breastplate 10 = 2% de bloqueio,
+-- Dwarven Tree Chopper 6 = 0,6% de perícia). Os encantamentos da base embutida já vêm em porcentagem
+-- (1% = 1): entram na soma convertidos para índice. As chaves mágicas só aparecem nos encantamentos (o
+-- Forever não tem índice mágico separado): 1 = 1%.
+local RATING_PER_PERCENT = {
+    ITEM_MOD_CRIT_RATING_SHORT = 14, ITEM_MOD_HIT_RATING_SHORT = 10, ITEM_MOD_DODGE_RATING_SHORT = 12,
+    ITEM_MOD_PARRY_RATING_SHORT = 15, ITEM_MOD_BLOCK_RATING_SHORT = 5, ITEM_MOD_EXPERTISE_RATING_SHORT = 10,
+    ITEM_MOD_SPELL_CRIT_RATING_SHORT = 1, ITEM_MOD_SPELL_HIT_RATING_SHORT = 1,
+}
 local RANK = {}
 for i, key in ipairs(ORDER) do RANK[key] = i end
 
@@ -46,7 +58,9 @@ end
 local function Sum(ids, weaponIDs, enchantIDs)
     local totals = {}
     for _, enchant in ipairs(enchantIDs or {}) do
-        for key, value in pairs(ns.GearEnchants:Stats(enchant)) do totals[key] = (totals[key] or 0) + value end
+        for key, value in pairs(ns.GearEnchants:Stats(enchant)) do
+            totals[key] = (totals[key] or 0) + value * (RATING_PER_PERCENT[key] or 1)
+        end
     end
     for _, id in ipairs(ids) do
         for key, value in pairs(Stats:Of(id) or {}) do
@@ -102,7 +116,13 @@ function Stats.Label(key)
     return (key:gsub("^ITEM_MOD_", ""):gsub("_SHORT$", ""):gsub("_", " "):lower())
 end
 
---- Linhas para o painel: { { key, label, plan, equipped, delta } }, mais dps do plano e do equipado.
+--- O atributo é uma porcentagem (crítico, acerto, esquiva, aparo, bloqueio)?
+function Stats.IsPercent(key) return RATING_PER_PERCENT[key] ~= nil end
+
+--- Índice (como o jogo dá) -> porcentagem do tooltip; outros atributos ficam como estão.
+function Stats.Display(key, value) return value / (RATING_PER_PERCENT[key] or 1) end
+
+--- Linhas para o painel: { { key, label, plan, equipped, delta, percent } } (porcentagens já convertidas), mais dps do plano e do equipado.
 function Stats:Rows(plan)
     local planTotals, planDPS = self:PlanTotals(plan)
     local equipped, equippedDPS = self:EquippedTotals()
@@ -119,8 +139,9 @@ function Stats:Rows(plan)
     end)
     local rows = {}
     for _, key in ipairs(keys) do
-        local p, e = planTotals[key] or 0, equipped[key] or 0
-        rows[#rows + 1] = { key = key, label = Stats.Label(key), plan = p, equipped = e, delta = p - e }
+        local p, e = Stats.Display(key, planTotals[key] or 0), Stats.Display(key, equipped[key] or 0)
+        rows[#rows + 1] = { key = key, label = Stats.Label(key), plan = p, equipped = e, delta = p - e,
+                           percent = Stats.IsPercent(key) }
     end
     return rows, { plan = planDPS, equipped = equippedDPS, delta = planDPS - equippedDPS }
 end

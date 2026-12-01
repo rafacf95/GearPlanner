@@ -18,15 +18,23 @@ local ROW_HEIGHT, TITLE_HEIGHT, SCROLLBAR, FOOTER_GAP = 15, 22, 18, 8
 local DEFAULT_WIDTH = 200
 local panel, title, rows, footer, scroll, content = nil, nil, {}, nil, nil, nil
 
-local function Number(value, decimals)
+-- Porcentagens: até uma casa decimal, sem ",0" ("2%", "1.5%")
+local function Percent(value)
+    local text = string.format("%.1f", value):gsub("%.0$", "")
+    return text .. "%"
+end
+
+local function Number(value, decimals, percent)
+    if percent then return Percent(value) end
     if decimals then return string.format("%." .. decimals .. "f", value) end
     return tostring(math.floor(value + 0.5))
 end
 
-local function Delta(value, decimals)
+local function Delta(value, decimals, percent)
+    if percent then decimals = 1 end
     local rounded = decimals and tonumber(string.format("%." .. decimals .. "f", value)) or math.floor(value + 0.5)
     if rounded == 0 then return "" end
-    local text = (rounded > 0 and "+" or "") .. Number(rounded, decimals)
+    local text = (rounded > 0 and "+" or "") .. Number(rounded, decimals, percent)
     if rounded > 0 then return "|cff40d040(" .. text .. ")|r" end
     return "|cffff5050(" .. text .. ")|r"
 end
@@ -71,12 +79,12 @@ function Panel:Refresh()
         index = index + 1
         local row = Row(index)
         row.label:SetText(entry.label)
-        row.value:SetText(Number(entry.plan) .. " " .. Delta(entry.delta))
+        row.value:SetText(Number(entry.plan, nil, entry.percent) .. " " .. Delta(entry.delta, nil, entry.percent))
     end
     if dps.plan > 0 or dps.equipped > 0 then
         index = index + 1
         local row = Row(index)
-        row.label:SetText(L["Weapon damage per second"])
+        row.label:SetText(L["Weapon DPS"])
         row.value:SetText(Number(dps.plan, 1) .. " " .. Delta(dps.delta, 1))
     end
     if index == 0 then
