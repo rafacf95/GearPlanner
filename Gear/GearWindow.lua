@@ -471,8 +471,9 @@ function Window:ExportPlan()
 end
 
 --- Cria um plano novo a partir de um código ou de uma lista de IDs/links.
-function Window:ImportText(text)
-    local added, skipped, name, missingEnchants = ns.GearPlanCode:Import(text)
+--- Importa `text` como plano novo chamado `name` (vazio = o nome sugerido).
+function Window:ImportText(text, name)
+    local added, skipped, name, missingEnchants = ns.GearPlanCode:Import(text, name)
     if not added then
         SetStatus(L["Paste a plan code, a Wowhead gear planner link or a list of item IDs or links."], true)
         return nil
@@ -486,8 +487,16 @@ function Window:ImportText(text)
 end
 
 function Window:ImportPlan()
+    -- Duas etapas: o código e depois o nome do plano novo (já com o sugerido)
     AskText(IMPORT_POPUP, L["Paste a plan code, a Wowhead gear planner link, or item IDs or links separated by spaces:"], "",
-        function(text) Window:ImportText(text) end)
+        function(text)
+            local suggested = ns.GearPlanCode:SuggestedName(text)
+            if not suggested then
+                SetStatus(L["Paste a plan code, a Wowhead gear planner link or a list of item IDs or links."], true)
+                return
+            end
+            AskText(NAME_POPUP, L["Name of the imported plan:"], suggested, function(name) Window:ImportText(text, name) end)
+        end)
 end
 
 function Window:DeletePlan()

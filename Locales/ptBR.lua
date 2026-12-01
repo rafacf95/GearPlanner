@@ -71,6 +71,7 @@ ns.RegisterLocale("ptBR", {
     ["Gear plan code"] = "Código do plano de equipamento",
     ["Paste a plan code, a Wowhead gear planner link or a list of item IDs or links."] = "Cole um código de plano, um link do gear planner do Wowhead ou uma lista de IDs ou links de itens.",
     ["%d enchant(s) not found."] = "%d encantamento(s) não encontrado(s).",
+    ["Name of the imported plan:"] = "Nome do plano importado:",
     ["Plan \"%s\" created: %d item(s) added, %d skipped."] = "Plano \"%s\" criado: %d item(ns) adicionado(s), %d ignorado(s).",
     ["Paste a plan code, a Wowhead gear planner link, or item IDs or links separated by spaces:"] = "Cole um código de plano, um link do gear planner do Wowhead, ou IDs ou links de itens separados por espaço:",
     ["You need at least one plan."] = "É preciso ter pelo menos um plano.",

@@ -16,7 +16,9 @@
 --             tem encantamento), espaço (numeração do jogo), ID do item e o
 --             feitiço do encantamento. Se o cabeçalho for outro, procura o ponto
 --             em que a lista de itens fecha exatamente no fim do código.
---  Importar sempre cria um plano novo (os existentes não mudam).
+--  Importar sempre cria um plano novo (os existentes não mudam), com o nome
+--  escolhido pelo jogador ou o sugerido (o do código GP1, "Wowhead" ou
+--  "Importado"; nome repetido ganha " (2)").
 --  Sem interface.
 -- ============================================================
 
@@ -171,12 +173,24 @@ local function FreeName(base)
     return base
 end
 
---- Cria um plano a partir do texto. Devolve (adicionados, pulados, nome, encantamentos não achados)
---- ou nil, motivo.
-function Code:Import(text)
+--- Nome base do texto: o do código GP1, "Wowhead" ou nil (vira "Importado").
+local function BaseName(parsed)
+    return parsed.kind == "code" and parsed.name or (parsed.kind == "wowhead" and "Wowhead") or nil
+end
+
+--- Nome sugerido para importar o texto (livre: "Nome (2)" se já existir); nil se o texto não for válido.
+function Code:SuggestedName(text)
+    local parsed = self:Parse(text)
+    return parsed and FreeName(BaseName(parsed)) or nil
+end
+
+--- Cria um plano a partir do texto, com o nome escolhido (vazio = o sugerido; repetido ganha "(2)").
+--- Devolve (adicionados, pulados, nome, encantamentos não achados) ou nil, motivo.
+function Code:Import(text, chosenName)
     local parsed = self:Parse(text)
     if not parsed then return nil, "invalid" end
-    local name = FreeName(parsed.kind == "code" and parsed.name or (parsed.kind == "wowhead" and "Wowhead") or nil)
+    local typed = type(chosenName) == "string" and chosenName:match("^%s*(.-)%s*$") or ""
+    local name = FreeName(typed ~= "" and typed or BaseName(parsed))
     if not ns.GearPlan:Create(name) then return nil, "invalid" end
     local added, skipped, missingEnchants = 0, 0, 0
     for _, item in ipairs(parsed.items) do
