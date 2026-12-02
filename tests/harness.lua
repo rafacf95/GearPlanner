@@ -1947,7 +1947,7 @@ local function FakeBuiltin()
             [1003] = "d10486,d10408~e",
             [1005] = "q7000",
             [1006] = "w9",
-            [1007] = "o70~e",
+            [1007] = "v500,o70~e",
             [1011] = "q6000~q",
             [1012] = "r2000",
             [2000] = "d1853~q,v500",
@@ -1987,7 +1987,7 @@ test("gear: origem pela base embutida, sem addons de dados", function()
         .. string.format(L["Drop: %s"], "Rockwing Gargoyle") .. " (Stratholme)", "drop comum agrupado por zona")
     eq(Joined(1005), "", "quest de outra faccao oculta")
     eq(Joined(1006), string.format(L["World drop (%d creatures)"], 9), "drop do mundo")
-    eq(Joined(1007), string.format(L["Container: %s"], "Old Chest"), "objeto")
+    eq(Joined(1007), zigris .. " | " .. string.format(L["Container: %s"], "Old Chest"), "vendedor e objeto")
     eq(Joined(1011), string.format(L["Quest: %s"], "Final Step") .. " (Thrall) |    "
         .. string.format(L["Chain: %d of %d done — next: %s"], 0, 2, "First Step") .. " (Rexxar)", "quest e chain pela base")
     eq(Joined(1012), string.format(L["Crafted (%s): %s"], "Blacksmithing", "Plans: Short Sword") .. " — "
@@ -2027,7 +2027,8 @@ test("gear: base embutida com os addons: diario e Questie primeiro, sem repetir"
     -- Questie instalado: a base pula o que e so do Questie (~q) e mantem o resto
     eq(Joined(1011), "", "quest so do Questie fica com o Questie")
     eq(Joined(1007), string.format(L["Vendor: %s"], "Quartermaster Zigris") .. " (Stratholme) | "
-        .. string.format(L["Container: %s"], "Old Chest"), "vendedor do Questie e o objeto que so o EG tem")
+        .. string.format(L["Container: %s"], "Old Chest"), "vendedor uma vez so (Questie e base) e o objeto que so o EG tem")
+    eq(#Sources:Detail(1007).topics[1].cards, 1, "um cartao de vendedor")
     UseData(EmptyData)
     ns.GearSourceJournal:Reset()
 end)
