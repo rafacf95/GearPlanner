@@ -106,7 +106,7 @@ local function UpdateDetails()
     else
         local info = Items:Info(entry.id, entry.link)
         height = ns.GearSourceView:Render(detailsChild, RIGHT_W - 22, info.name or ("#" .. entry.id),
-            ns.GearItemSources:Detail(entry.id), entry.note)
+            ns.GearItemSources:Detail(entry.id), entry.note, nil, entry.id)
     end
     -- Altura do conteúdo da rolagem acompanha o que foi desenhado
     detailsChild:SetHeight(math.max((type(height) == "number" and height or 0) + 8, 20))

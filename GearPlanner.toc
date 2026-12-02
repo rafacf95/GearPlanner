@@ -32,6 +32,7 @@ Data\L10n_ptBR.lua
 UI\Widgets.lua
 UI\Skin.lua
 UI\TextWindow.lua
+UI\LinkPopup.lua
 
 Gear\GearSlots.lua
 Gear\GearItems.lua

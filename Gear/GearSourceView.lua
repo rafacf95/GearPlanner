@@ -38,7 +38,8 @@ local STEP_COLORS = {
 
 local headers, rows, used = {}, {}, { headers = 0, rows = 0, chains = 0, steps = 0 }
 local chainHeads, steps = {}, {}
-local title, text
+local title, text, wowhead
+local wowheadItem, wowheadName -- item do botão "Consultar no Wowhead"
 
 local function Text(parent, font)
     local fs = parent:CreateFontString(nil, "OVERLAY", font)
@@ -200,13 +201,22 @@ end
 
 --- Desenha a origem em `parent` (largura `width`). itemName = título; note = nota do jogador.
 --- detail = GearItemSources:Detail(id) ou nil (sem espaço selecionado: mostra `hint`).
+--- itemID: sem origem conhecida, mostra o botão "Consultar no Wowhead" (link para copiar).
 --- Devolve a altura ocupada.
-function View:Render(parent, width, itemName, detail, note, hint)
+function View:Render(parent, width, itemName, detail, note, hint, itemID)
     if not title then
         title = Text(parent, "GameFontHighlight")
         text = Text(parent, "GameFontHighlightSmall")
         text:SetJustifyV("TOP")
+        wowhead = ns.Widgets.Button(parent, L["Check on Wowhead"], 150, function()
+            if wowheadItem then
+                ns.LinkPopup:Show(string.format(L["Wowhead: %s"], wowheadName or ("#" .. wowheadItem)),
+                    ns.LinkPopup.WowheadItem(wowheadItem))
+            end
+        end)
     end
+    wowhead:Hide()
+    wowheadItem, wowheadName = nil, nil
     for _, header in ipairs(headers) do header.name:Hide(); header.info:Hide() end
     for _, row in ipairs(rows) do row:Hide() end
     for _, head in ipairs(chainHeads) do head.title:Hide(); head.summary:Hide() end
@@ -291,7 +301,8 @@ function View:Render(parent, width, itemName, detail, note, hint)
 
     local lines = {}
     for _, line in ipairs(detail.lines) do lines[#lines + 1] = line end
-    if #detail.dungeons == 0 and #chains == 0 and #topics == 0 and #lines == 0 then
+    local unknown = #detail.dungeons == 0 and #chains == 0 and #topics == 0 and #lines == 0
+    if unknown then
         -- Ninguém sabe: com addon de dados, "desconhecida"; só com a base embutida, sugere o diário
         -- (raids e dungeons do Forever); sem nada, explica como ter as origens
         if detail.external then
@@ -309,8 +320,20 @@ function View:Render(parent, width, itemName, detail, note, hint)
     else
         text:Hide()
     end
+    -- Ninguém sabe a origem: link do item no Wowhead para o jogador consultar
+    if unknown and itemID then
+        wowheadItem, wowheadName = itemID, itemName
+        wowhead:ClearAllPoints()
+        wowhead:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(y + 2))
+        wowhead:Show()
+        local height = ns.SafeCall(wowhead.GetHeight, wowhead)
+        y = y + 2 + ((type(height) == "number" and height > 0) and height or 22) + GAP
+    end
     return y
 end
+
+--- Botão "Consultar no Wowhead" (para os testes).
+function View:WowheadButton() return wowhead end
 
 --- Linhas de boss visíveis (para os testes).
 function View:Rows()

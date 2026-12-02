@@ -1893,6 +1893,7 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     eq(View:ChainHeads()[1].title:GetText(), L["Quest"], "topico Quest")
     eq(View:Steps()[1].name:GetText(), "For The Horde!", "cartao da quest")
     eq(View:Steps()[1].giver:GetText(), "Thrall, Orgrimmar", "quem entrega embaixo")
+    check(not View:WowheadButton():IsShown(), "sem botao do Wowhead com origem")
     -- Nota pelo popup: aparece na tooltip e na coluna
     GearWindow:EditNote(13)
     H.popup.editBox:SetText("  Ask the guild  ")
@@ -1909,6 +1910,17 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     H.advance(0.2)
     H.script(parts.buttons[5], "OnClick", "LeftButton")
     has(View:Text(), L["Unknown source."], "origem desconhecida")
+    -- Botão "Consultar no Wowhead": abre o link do item, selecionado e só de leitura
+    local wowhead = View:WowheadButton()
+    check(wowhead:IsShown(), "botao do Wowhead sem origem")
+    H.popup = nil
+    H.script(wowhead, "OnClick", "LeftButton")
+    check(H.popup ~= nil, "popup do link aberto")
+    eq(H.popup.editBox:GetText(), "https://www.wowhead.com/forever/item=1009", "link do item")
+    check(S(H.popup.editBox).highlighted, "link selecionado")
+    H.popup.editBox:SetText("abc")
+    H.script(H.popup.editBox, "OnTextChanged", true)
+    eq(H.popup.editBox:GetText(), "https://www.wowhead.com/forever/item=1009", "link so de leitura")
     -- Sem addon de dados: explica como ter as origens
     set("ForeverDungeonJournal_NS", nil)
     set("QuestieLoader", nil)
@@ -1920,6 +1932,7 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     ns.Config:Set("gear.sourceBuiltin", false)
     GearWindow:Refresh()
     has(View:Text(), L["Install the Dungeon Journal or Questie addon to see where items come from. Items you loot or get from quests will also show here as you play."], "dica sem addons")
+    check(View:WowheadButton():IsShown(), "botao do Wowhead sem addons")
     ns.Config:Set("gear.sourceBuiltin", true)
     GearWindow:Hide()
     ns.GearSourceJournal:Reset()
