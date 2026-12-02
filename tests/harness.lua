@@ -1286,6 +1286,13 @@ test("importar: gear planner do Wowhead (exports reais, link e WHML)", function(
     -- Cabecalho diferente (talentos...): acha a lista que fecha no fim
     local other = Code:Parse(link .. WowheadCode({ { 1, 12640 }, { 3, 226969 } }, { 5, 16, 1, 60, 3, 7, 2 }))
     eq(other and #other.items, 2, "cabecalho de outro tamanho")
+    -- Encantamento aleatorio (flag 128 + numero do sufixo): export real com o Drakeclaw Band no anel 2
+    local random = Code:Parse("https://www.wowhead.com/forever/gear-planner/paladin/dwarf/FQBgcAAAAARBB47JHzf9BC47D48AosBBDzS41QnBFzUA0oaAGzT8BHzT_zf9BIzT90oUBJ40638Aol5BKzT-13YAL46P5hgMyYL2GnAN0pHAO46QYBP0Qf8AhfjBQ1Mc1jYBRy0azFZAS46QT")
+    eq(random and #random.items, 17, "sufixo aleatorio: os 17 itens")
+    local band
+    for _, item in ipairs(random and random.items or {}) do if item.slot == 12 then band = item end end
+    check(band and band.id == 10795 and not band.enchantSpell, "Drakeclaw Band sem encantamento (sufixo ignorado)")
+    eq(random and random.items[#random.items].id, 272435, "segue lendo depois do sufixo")
     -- Invalidos
     eq(Code:Parse(link .. "FQBgcAAAAABABy1"), nil, "codigo cortado")
     eq(Code:Parse(link .. "FQBgcAAAAABEBy1A"), nil, "flag desconhecida")

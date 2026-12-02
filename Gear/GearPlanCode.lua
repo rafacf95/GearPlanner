@@ -88,16 +88,23 @@ local function WowheadItems(digits, pos)
     if not count or count < 1 or count > MAX_SLOT then return nil end
     local items = {}
     for _ = 1, count do
-        local flags, slot, id, enchant
+        local flags, slot, id, enchant, suffix
         flags, pos = ReadValue(digits, pos)
-        if not flags or flags > 1 then return nil end -- flag desconhecida (gemas, sufixo...): não dá para seguir
+        -- Flags em bits: 1 = encantamento, 128 = encantamento aleatório ("of the ...", ex.: Drakeclaw Band).
+        -- Outro bit (gemas?) traz valores que não sabemos ler: não dá para seguir.
+        if not flags or flags % 128 > 1 or flags > 129 then return nil end
         slot, pos = ReadValue(digits, pos)
         if not slot or slot < 1 or slot > MAX_SLOT then return nil end
         id, pos = ReadValue(digits, pos)
         if not id or id < 1 then return nil end
-        if flags == 1 then
+        if HasBit(flags, 0) then
             enchant, pos = ReadValue(digits, pos)
             if not enchant then return nil end
+        end
+        -- Sufixo aleatório: lido e ignorado (o plano guarda só o item)
+        if HasBit(flags, 7) then
+            suffix, pos = ReadValue(digits, pos)
+            if not suffix then return nil end
         end
         items[#items + 1] = { slot = slot, id = id, enchantSpell = enchant }
     end
