@@ -1893,6 +1893,7 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     eq(View:ChainHeads()[1].title:GetText(), L["Quest"], "topico Quest")
     eq(View:Steps()[1].name:GetText(), "For The Horde!", "cartao da quest")
     eq(View:Steps()[1].giver:GetText(), "Thrall, Orgrimmar", "quem entrega embaixo")
+    check(not View:WowheadButton():IsShown(), "sem botao do Wowhead com origem")
     -- Nota pelo popup: aparece na tooltip e na coluna
     GearWindow:EditNote(13)
     H.popup.editBox:SetText("  Ask the guild  ")
@@ -1909,6 +1910,17 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     H.advance(0.2)
     H.script(parts.buttons[5], "OnClick", "LeftButton")
     has(View:Text(), L["Unknown source."], "origem desconhecida")
+    -- Botão "Consultar no Wowhead": abre o link do item, selecionado e só de leitura
+    local wowhead = View:WowheadButton()
+    check(wowhead:IsShown(), "botao do Wowhead sem origem")
+    H.popup = nil
+    H.script(wowhead, "OnClick", "LeftButton")
+    check(H.popup ~= nil, "popup do link aberto")
+    eq(H.popup.editBox:GetText(), "https://www.wowhead.com/forever/item=1009", "link do item")
+    check(S(H.popup.editBox).highlighted, "link selecionado")
+    H.popup.editBox:SetText("abc")
+    H.script(H.popup.editBox, "OnTextChanged", true)
+    eq(H.popup.editBox:GetText(), "https://www.wowhead.com/forever/item=1009", "link so de leitura")
     -- Sem addon de dados: explica como ter as origens
     set("ForeverDungeonJournal_NS", nil)
     set("QuestieLoader", nil)
@@ -1920,6 +1932,7 @@ test("gear: origem so na coluna da direita: dungeon em destaque e cartoes dos bo
     ns.Config:Set("gear.sourceBuiltin", false)
     GearWindow:Refresh()
     has(View:Text(), L["Install the Dungeon Journal or Questie addon to see where items come from. Items you loot or get from quests will also show here as you play."], "dica sem addons")
+    check(View:WowheadButton():IsShown(), "botao do Wowhead sem addons")
     ns.Config:Set("gear.sourceBuiltin", true)
     GearWindow:Hide()
     ns.GearSourceJournal:Reset()
@@ -1934,7 +1947,7 @@ local function FakeBuiltin()
             [1003] = "d10486,d10408~e",
             [1005] = "q7000",
             [1006] = "w9",
-            [1007] = "o70~e",
+            [1007] = "v500,o70~e",
             [1011] = "q6000~q",
             [1012] = "r2000",
             [2000] = "d1853~q,v500",
@@ -1974,7 +1987,7 @@ test("gear: origem pela base embutida, sem addons de dados", function()
         .. string.format(L["Drop: %s"], "Rockwing Gargoyle") .. " (Stratholme)", "drop comum agrupado por zona")
     eq(Joined(1005), "", "quest de outra faccao oculta")
     eq(Joined(1006), string.format(L["World drop (%d creatures)"], 9), "drop do mundo")
-    eq(Joined(1007), string.format(L["Container: %s"], "Old Chest"), "objeto")
+    eq(Joined(1007), zigris .. " | " .. string.format(L["Container: %s"], "Old Chest"), "vendedor e objeto")
     eq(Joined(1011), string.format(L["Quest: %s"], "Final Step") .. " (Thrall) |    "
         .. string.format(L["Chain: %d of %d done — next: %s"], 0, 2, "First Step") .. " (Rexxar)", "quest e chain pela base")
     eq(Joined(1012), string.format(L["Crafted (%s): %s"], "Blacksmithing", "Plans: Short Sword") .. " — "
@@ -2014,7 +2027,8 @@ test("gear: base embutida com os addons: diario e Questie primeiro, sem repetir"
     -- Questie instalado: a base pula o que e so do Questie (~q) e mantem o resto
     eq(Joined(1011), "", "quest so do Questie fica com o Questie")
     eq(Joined(1007), string.format(L["Vendor: %s"], "Quartermaster Zigris") .. " (Stratholme) | "
-        .. string.format(L["Container: %s"], "Old Chest"), "vendedor do Questie e o objeto que so o EG tem")
+        .. string.format(L["Container: %s"], "Old Chest"), "vendedor uma vez so (Questie e base) e o objeto que so o EG tem")
+    eq(#Sources:Detail(1007).topics[1].cards, 1, "um cartao de vendedor")
     UseData(EmptyData)
     ns.GearSourceJournal:Reset()
 end)

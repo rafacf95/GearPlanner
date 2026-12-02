@@ -116,6 +116,11 @@ local function Merge(list)
             if #left > 0 then
                 out[#out + 1] = { kind = "drop", place = entry.place, who = left, people = people, via = entry.via }
             end
+        elseif entry.kind == "vendor" then
+            -- A base embutida e o Questie podem trazer o mesmo vendedor: um cartão por nome + lugar
+            local key = "vendor:" .. tostring(entry.who or ""):lower() .. "|" .. tostring(entry.place or ""):lower()
+            if not names[key] then out[#out + 1] = entry end
+            names[key] = true
         elseif entry.kind == "craft" then
             if not (entry.learned and crafted) then out[#out + 1] = entry end
             crafted = true
