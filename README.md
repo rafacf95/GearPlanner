@@ -20,8 +20,8 @@ piece comes from: dungeon boss, trash, quest chain, vendor, craft or container.
   pasting a **link** or **searching by name**.
 - A **check mark** on what you already own: equipped, in your bags or in your bank (open the bank
   once to include it).
-- Item level on every slot, the plan's average item level, how many pieces you own, and a note per
-  slot.
+- Item level on every slot, the plan's average item level and how many pieces you own.
+- Right-click a slot to **use the item you have equipped**, clear the slot or add a note.
 
 ### Search by name
 - Type part of a name in the item box: a list opens next to the planner with icon, name in quality
@@ -30,15 +30,16 @@ piece comes from: dungeon boss, trash, quest chain, vendor, craft or container.
 
 ### Where each item comes from
 - Select a slot and the right column shows how to get the item, grouped by topic: **dungeon
-  bosses** (cards, with drop chance when known), **quests** with the full **quest chain** step by
+  bosses** (cards, with drop chance when known), **dungeon trash**, **quests** with the full **quest chain** step by
   step, **vendors** of your faction, **drops**, **world drops**, **containers**, **crafted items**
   (profession, recipe and where to get the recipe) and **upgrades** such as Tier 0.5 (the original
   item and where it drops). Items that come inside a box show where the box comes from.
 - **Works on its own**: the addon ships its own source data. Quests for another faction or class
   are hidden.
+- When no source is known, a **Check on Wowhead** button gives you the item's Wowhead link to copy.
 
 ### Enchants
-- A small enchant slot next to head, neck, back, chest, wrist, hands, legs, feet and the weapon
+- A small enchant slot next to head, neck, shoulders, back, chest, wrist, hands, legs, feet and the weapon
   slots. Click it to choose from the enchants that fit the planned item (two-hand enchants only on
   two-handers, shield enchants on shields, scopes on ranged weapons) or type to filter; right-click
   removes it.
@@ -46,10 +47,13 @@ piece comes from: dungeon boss, trash, quest chain, vendor, craft or container.
   where it comes from, or the quest. Forever's own enchants are included.
 
 ### Stats and sharing
-- Total stats of the plan (items and enchants) and the **difference to what you have equipped**.
+- Total stats of the plan (items and enchants) and the **difference to what you have equipped**;
+  crit, hit, dodge, parry, block and expertise as **percentages**, as in the game tooltip, and
+  weapon DPS.
 - **Export** a plan as a short code (items and enchants) and **import** it on another character or
   share it; import also accepts a **Wowhead gear planner** link (or its `[gear-planner=...]` code),
-  with items and enchants, and a plain list of item IDs or links.
+  with items and enchants (random "of the ..." items included), and a plain list of item IDs or
+  links. Importing always creates a new plan with the name you choose.
 - Learns while you play: looted items, quest rewards and the recipes of your professions become
   sources for every character on your account.
 
@@ -150,15 +154,19 @@ cada peça: boss de dungeon, trash, chain de quests, vendedor, profissão ou cai
   janela própria.
 - **Vários planos por personagem**; itens por arrastar, Shift+clique num link, ID, link colado ou
   **pesquisa pelo nome** (palavras em qualquer ordem, sem precisar de maiúsculas ou acentos).
-- **Marca de "já tenho"** (equipado, bolsas ou banco), item level, média do plano e nota por espaço.
-- **De onde vem cada item**, por tópico: bosses (com a chance de drop), quests com a **chain**
+- **Marca de "já tenho"** (equipado, bolsas ou banco), item level e média do plano; com o botão
+  direito no espaço: **usar o item equipado**, limpar o espaço ou escrever uma nota.
+- **De onde vem cada item**, por tópico: bosses (com a chance de drop), trash de dungeon, quests com a **chain**
   passo a passo, vendedores da sua facção, drops, baús, itens **fabricados** (profissão e receita),
   **versões melhoradas** como o Tier 0.5 (o item original e onde cai) e itens que vêm **dentro de
-  caixas**. Funciona sem outros addons: a base de dados vem junto.
-- **Encantamentos**: espaço pequeno ao lado de cabeça, pescoço, capa, peito, pulsos, mãos, pernas,
+  caixas**. Funciona sem outros addons: a base de dados vem junto. Sem origem conhecida, o botão
+  **Consultar no Wowhead** dá o link do item para copiar.
+- **Encantamentos**: espaço pequeno ao lado de cabeça, pescoço, ombros, capa, peito, pulsos, mãos, pernas,
   pés e armas; só aparecem os que servem para o item planejado; mostra de onde vem cada um.
-- **Atributos** do plano (itens e encantamentos) comparados com o que você usa; **exportar e
-  importar** planos por código, por link do gear planner do Wowhead ou por lista de itens.
+- **Atributos** do plano (itens e encantamentos) comparados com o que você usa, com crítico, hit,
+  esquiva, aparo, bloqueio e expertise em **porcentagem**, como no tooltip do jogo; **exportar e
+  importar** planos por código, por link do gear planner do Wowhead ou por lista de itens (importar
+  sempre cria um plano novo, com o nome que você escolher).
 - **Addons opcionais**: ForeverDungeonJournal (retratos dos bosses, dungeons do Forever, chains do
   Tier 0.5) e Questie (dados sempre atualizados).
 
