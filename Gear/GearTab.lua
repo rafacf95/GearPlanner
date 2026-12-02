@@ -8,7 +8,10 @@
 --  Troca de abas: ao abrir, o painel ativo (activeSubframe) e as peças da
 --  aba de personagem ficam transparentes (SetAlpha) e as outras abas são
 --  desmarcadas; ganchos em ShowSubFrame/OnModeTabClicked e no OnHide da
---  janela fecham o planejador e devolvem a opacidade.
+--  janela fecham o planejador e devolvem a opacidade. Se o painel que fica
+--  por baixo tiver peças numa camada (strata) mais alta que a da janela (a
+--  lista da aba Estatísticas é HIGH), o espaço sobe para essa camada: senão
+--  elas, invisíveis, ficariam por cima e pegariam os cliques.
 --  Taint: o addon NUNCA abre a janela de personagem nem chama Show/Hide nos
 --  painéis da Blizzard (rodaria os scripts deles em contexto contaminado, e
 --  eles comparam valores secretos: erro "attempt to compare a secret number
@@ -107,6 +110,48 @@ local function Fade(frame, noMouse)
     faded[frame] = entry
 end
 
+--- Logo abaixo do retrato (o fundo do planejador não pode cobri-lo).
+local function HostLevel(frame)
+    local portrait = rawget(frame, "PortraitContainer")
+    local ok, level = false, nil
+    if type(portrait) == "table" and type(portrait.GetFrameLevel) == "function" then
+        ok, level = pcall(portrait.GetFrameLevel, portrait)
+    end
+    if ok and type(level) == "number" and level > 150 then return level - 10 end
+    return HOST_LEVEL
+end
+
+-- Camadas (strata) em ordem: uma mais alta fica sempre por cima, qualquer que seja o nível.
+local STRATA = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7,
+    TOOLTIP = 8 }
+local STRATA_DEPTH = 3 -- até os netos dos filhos (ScrollBox > ScrollTarget > linhas)
+
+--- Camada mais alta entre `frame` e seus descendentes (até `depth` gerações).
+local function TopStrata(frame, depth, best)
+    local strata = ns.SafeCall(frame.GetFrameStrata, frame)
+    if STRATA[strata] and (not best or STRATA[strata] > STRATA[best]) then best = strata end
+    if depth > 0 and type(frame.GetChildren) == "function" then
+        for _, child in ipairs({ ns.SafeCall(frame.GetChildren, frame) }) do
+            if type(child) == "table" then best = TopStrata(child, depth - 1, best) end
+        end
+    end
+    return best
+end
+
+--- O espaço fica na camada da janela; se o painel que ficou por baixo tiver peças numa camada
+--- mais alta (a lista da aba Estatísticas é HIGH), sobe para ela: senão essas peças, invisíveis,
+--- ficam por cima e pegam os cliques dos espaços.
+local function Layer(panel)
+    local base = ns.SafeCall(CharacterFrame().GetFrameStrata, CharacterFrame())
+    base = STRATA[base] and base or "MEDIUM"
+    local top = type(panel) == "table" and TopStrata(panel, STRATA_DEPTH) or nil
+    local strata = (top and STRATA[top] > STRATA[base]) and top or base
+    if ns.SafeCall(host.GetFrameStrata, host) ~= strata then
+        host:SetFrameStrata(strata)
+        host:SetFrameLevel(HostLevel(CharacterFrame()))
+    end
+end
+
 --- Texto do título da janela (só o FontString: nenhuma função da janela é chamada).
 local function TitleText()
     local frame = CharacterFrame()
@@ -159,7 +204,9 @@ function Tab:Open()
     if not frame:IsShown() then return false end
     if open then return true end
     previous = rawget(frame, "activeSubframe")
-    Fade(type(previous) == "string" and rawget(_G, previous) or nil)
+    local panel = type(previous) == "string" and rawget(_G, previous) or nil
+    Fade(panel)
+    Layer(panel)
     for _, name in ipairs(PAPERDOLL_ONLY) do
         local piece = rawget(_G, name)
         if type(piece) == "table" and type(piece.IsShown) == "function" and piece:IsShown() then
@@ -173,17 +220,6 @@ function Tab:Open()
     host:Show()
     ns.Bus:Fire("GEAR_TAB_OPENED")
     return true
-end
-
---- Logo abaixo do retrato (o fundo do planejador não pode cobri-lo).
-local function HostLevel(frame)
-    local portrait = rawget(frame, "PortraitContainer")
-    local ok, level = false, nil
-    if type(portrait) == "table" and type(portrait.GetFrameLevel) == "function" then
-        ok, level = pcall(portrait.GetFrameLevel, portrait)
-    end
-    if ok and type(level) == "number" and level > 150 then return level - 10 end
-    return HOST_LEVEL
 end
 
 local function BuildHost()
