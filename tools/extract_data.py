@@ -442,6 +442,21 @@ def _ids(value):
     return [v for v in value if isinstance(v, int)] if isinstance(value, list) else []
 
 
+def _prev_ids(prev):
+    """IDs dos passos anteriores (ver Builder.prev): 0, um ID ou (tipo, [IDs])."""
+    if isinstance(prev, tuple):
+        return list(prev[1])
+    return [prev] if prev else []
+
+
+def _prev_lua(prev):
+    """Campo 5 de Data/Quests.lua: número, {a,b} (todas) ou {a,b,any=true} (uma delas)."""
+    if isinstance(prev, tuple):
+        ids = ",".join(str(i) for i in prev[1])
+        return "{%s%s}" % (ids, ",any=true" if prev[0] == "any" else "")
+    return "%d" % (prev or 0)
+
+
 def _race_mask(hexmask):
     """raceMask do EG (16 dígitos hex) -> máscara de raças do Questie (0 = todas)."""
     try:
@@ -621,11 +636,15 @@ class Builder:
         return prev_q, prev_e
 
     def prev(self, qid, prev_q, prev_e):
+        """Passos anteriores: 0 (nenhum), um ID, ("all", [IDs]) = preQuestGroup (todas) ou
+        ("any", [IDs]) = preQuestSingle com várias (uma delas basta)."""
         if self.qdb.exists("Quest", qid):
-            for key in ("preSingle", "preGroup"):
-                ids = _ids(self.qdb.field("Quest", qid, QUEST[key]))
-                if ids:
+            for key, kind in (("preGroup", "all"), ("preSingle", "any")):
+                ids = list(dict.fromkeys(_ids(self.qdb.field("Quest", qid, QUEST[key]))))
+                if len(ids) == 1:
                     return ids[0]
+                if ids:
+                    return (kind, ids)
         return prev_q.get(qid) or prev_e.get(qid) or 0
 
     def required_gear(self, qid, in_q, eg_quest):
@@ -673,20 +692,23 @@ class Builder:
             self.quest_rows[qid] = (name, turnin, races or 0, classes if isinstance(classes, int) else 0, prev,
                                     starter, self.required_gear(qid, in_q, eg_quest))
             self.npc_ids.update(n for n in (turnin, starter) if n)
-            if prev and prev not in self.quest_rows and len(self.quest_rows) < 50000:
-                pending.append(prev)
-        # Corta ciclos de chain (a quest não pode ser o próprio ancestral)
+            for p in _prev_ids(prev):
+                if p not in self.quest_rows and len(self.quest_rows) < 50000:
+                    pending.append(p)
+        # Corta ciclos de chain (a quest não pode ser o próprio ancestral, por nenhum dos ramos)
         for qid in list(self.quest_rows):
-            seen, cur = {qid}, self.quest_rows[qid][4]
-            for _ in range(MAX_CHAIN):
-                if not cur or cur not in self.quest_rows:
-                    break
-                if cur in seen:
+            seen, stack, depth = set(), list(_prev_ids(self.quest_rows[qid][4])), 0
+            while stack and depth < MAX_CHAIN * 8:
+                cur = stack.pop()
+                depth += 1
+                if cur == qid:
                     row = self.quest_rows[qid]
                     self.quest_rows[qid] = row[:4] + (0,) + row[5:]
                     break
+                if cur in seen or cur not in self.quest_rows:
+                    continue
                 seen.add(cur)
-                cur = self.quest_rows[cur][4]
+                stack.extend(_prev_ids(self.quest_rows[cur][4]))
 
     # --- tabelas de apoio ------------------------------------------------------
 
@@ -810,10 +832,12 @@ def emit(out_dir, builder, qdb, eg):
     for qid in sorted(builder.quest_rows):
         name, turnin, races, classes, prev, starter, required = builder.quest_rows[qid]
         extra = ",%s" % lua_str(",".join(str(i) for i in required)) if required else ""
-        lines.append("[%d]={%s,%d,%d,%d,%d,%d%s}," % (qid, lua_str(name), turnin, races, classes, prev, starter, extra))
+        lines.append("[%d]={%s,%d,%d,%d,%s,%d%s}," % (qid, lua_str(name), turnin, races, classes, _prev_lua(prev),
+                                                      starter, extra))
     lines.append("}\n")
     put("Quests.lua", "[questID] = { nome, NPC que recebe, raças (máscara), classes (máscara), passo anterior,\n"
-        "--  NPC que inicia[, \"equipamentos que a quest pede\"] }",
+        "--  NPC que inicia[, \"equipamentos que a quest pede\"] }\n"
+        "--  Passo anterior: número (0 = nenhum), {a,b} = todas antes, {a,b,any=true} = uma delas basta.",
         "\n".join(lines))
 
     lines = ["D.objects = {"]

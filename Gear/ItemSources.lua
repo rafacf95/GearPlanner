@@ -332,7 +332,9 @@ end
 ---   dungeons = { { place, level, location, rows = { { kind, name, index, ref, level, rare, mobs, builtin } } } }
 ---              (bosses e trash do ForeverDungeonJournal, viram cartões clicáveis; bosses da
 ---              base embutida viram cartões sem retrato, com builtin = true);
----   chains   = { { title, summary, steps = { { index, name, giver, done, next } } } }
+---   chains   = { { title, summary, steps = { { index, name, giver, done, next } },
+---                  groups = { { key, title, steps, done, hasNext } }, final = último passo } }
+---              (groups = caixas por ramo, sem o último passo, que é a quest do item);
 ---              (quests com chain: um cartão por passo; só com a opção gear.showChains);
 ---   topics   = { { title, cards = { { name, giver, done, plain } } } }
 ---              (o resto por tópico, na ordem de TOPICS: um cartão por quest, vendedor, NPC...);
@@ -437,10 +439,24 @@ function Sources:Detail(id)
                 steps[i] = { index = i, name = StepName(step), giver = step.giver, done = step.done == true,
                     next = i == status.nextIndex }
             end
+            -- Caixas: uma por ramo (começa onde o passo não depende do anterior), com o nome do 1º passo;
+            -- a quest do item (o último passo) fica fora das caixas
+            local groups = {}
+            for i = 1, #steps - 1 do
+                local group = groups[#groups]
+                if not group or status.steps[i].follows ~= true then
+                    group = { key = entry.questID .. ":" .. tostring(status.steps[i].id), title = steps[i].name,
+                        steps = {}, done = 0 }
+                    groups[#groups + 1] = group
+                end
+                group.steps[#group.steps + 1] = steps[i]
+                if steps[i].done then group.done = group.done + 1 end
+                if steps[i].next then group.hasNext = true end
+            end
             chains[#chains + 1] = { title = text or entry.questName,
                 summary = status.nextIndex and string.format(L["Chain: %d of %d done"], status.done, status.total)
                     or string.format(L["Chain complete (%d steps)"], status.total),
-                steps = steps }
+                steps = steps, groups = groups, final = steps[#steps] }
         elseif CARDS[entry.kind] then
             local okCards, cards = pcall(CARDS[entry.kind], entry)
             if okCards and type(cards) == "table" then

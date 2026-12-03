@@ -2,7 +2,7 @@
 --  Data/Items.lua (GERADO por tools/extract_data.py; não editar à mão)
 --  [itemID] = "origens": d<npc>[:chance%] drop, w<n> drop do mundo, o<objeto>,
 --  v<npc> vendedor, q<quest>, r<receita>; ~q só Questie, ~e só EG.
---  Fontes: QuestieDB 1.1.8 (04f6d2784a11), GPLv3;
+--  Fontes: QuestieDB 1.1.10 (e1850586952b), GPLv3;
 --  EG Link Forever (1.60.1.70205..1.60.1.71139), CC BY 4.0: Data from Efficient Games
 --  (https://efficient.games), licensed under CC BY 4.0. Dados alterados:
 --  selecionados, juntados entre versões e resumidos.

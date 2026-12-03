@@ -7,9 +7,14 @@
 --     NS.QUEST_PREREQ_DETAILS[id].pickup = quem entrega o passo;
 --     NS.QUEST_DONE_BY[id] = quests que contam como feita.
 --  2. Questie (quando o diário não tem a quest): volta por
---     preQuestSingle / preQuestGroup até o início.
---  3. Base embutida (Data/Quests.lua): mesmo caminho para trás, pelo
---     passo anterior guardado pelo extrator.
+--     preQuestGroup (todas) / preQuestSingle (uma delas) até o início.
+--  3. Base embutida (Data/Quests.lua): mesmo caminho para trás, pelos
+--     passos anteriores guardados pelo extrator.
+--  Questie e base usam Chain.Build: cada ramo inteiro antes da quest que
+--  depende dele (passo compartilhado só uma vez); "uma delas" segue a já
+--  feita, senão a da raça/classe do jogador, senão a primeira. Cada passo
+--  diz se depende do anterior na lista (follows): onde não depende,
+--  começa um ramo novo (as caixas do painel).
 --  Concluída = IsQuestFlaggedCompleted(id) ou uma das equivalentes.
 --  A parte fixa (passos) fica em cache; "feito" é calculado na hora.
 -- ============================================================
@@ -20,9 +25,72 @@ local Chain = {}
 ns.GearQuestChain = Chain
 
 local MAX_STEPS = 40
+local MAX_VISITS = 400 -- segurança contra árvores enormes
 local cache = {} -- [questID] = { steps } | false (sem chain)
 
 function Chain:Reset() cache = {} end
+
+local function HasBit(mask, bit)
+    if type(mask) ~= "number" or mask <= 0 or type(bit) ~= "number" or bit < 1 then return true end
+    return math.floor(mask / 2 ^ (bit - 1)) % 2 == 1
+end
+
+--- A quest serve para a raça e a classe do jogador (máscaras; 0 = todas)?
+function Chain.Fits(races, classes)
+    local raceFn = rawget(_G, "UnitRace")
+    local raceID = type(raceFn) == "function" and select(3, ns.SafeCall(raceFn, "player")) or nil
+    local classID = select(3, ns.SafeCall(UnitClass, "player"))
+    return HasBit(races, raceID) and HasBit(classes, classID)
+end
+
+--- Passos até questID a partir de uma fonte:
+---   source.prereqs(id) -> { all = {IDs} } | { any = {IDs} } | nil
+---   source.step(id)    -> { name, giver }
+---   source.fits(id)    -> a quest serve para o jogador? (escolha em "uma delas")
+--- Devolve a lista { id, name, giver, follows } (a quest por último) ou nil sem passos anteriores.
+function Chain.Build(questID, questName, source)
+    local order, placed, visiting, before, visits = {}, {}, {}, {}, 0
+    local function Choose(ids)
+        for _, id in ipairs(ids) do if Chain:IsDone(id) then return id end end
+        for _, id in ipairs(ids) do if source.fits(id) then return id end end
+        return ids[1]
+    end
+    local function Visit(id)
+        if placed[id] or visiting[id] or visits >= MAX_VISITS then return end
+        visits = visits + 1
+        visiting[id] = true
+        local pre = source.prereqs(id)
+        local list = {}
+        if pre and pre.all then
+            list = pre.all
+        elseif pre and pre.any and #pre.any > 0 then
+            list = { Choose(pre.any) }
+        end
+        before[id] = {}
+        for _, p in ipairs(list) do
+            if type(p) == "number" and p ~= id then
+                before[id][p] = true
+                Visit(p)
+            end
+        end
+        visiting[id] = nil
+        placed[id] = true
+        order[#order + 1] = id
+    end
+    Visit(questID)
+    if #order < 2 or order[#order] ~= questID then return nil end
+    -- Longa demais: ficam os passos mais perto do item
+    local first = math.max(1, #order - MAX_STEPS + 1)
+    local steps = {}
+    for i = first, #order do
+        local id = order[i]
+        local info = source.step(id) or {}
+        local prev = steps[#steps]
+        steps[#steps + 1] = { id = id, name = (id == questID and questName) or info.name, giver = info.giver,
+            follows = prev ~= nil and before[id][prev.id] == true }
+    end
+    return steps
+end
 
 local function JournalNS()
     local t = rawget(_G, "ForeverDungeonJournal_NS")
@@ -54,11 +122,12 @@ local function FromJournal(questID, questName)
         if type(step) == "table" and type(step.id) == "number" then
             local info = details[step.id]
             steps[#steps + 1] = { id = step.id, name = step.name, needsDungeon = step.needsDungeon == true,
-                giver = type(info) == "table" and info.pickup or nil }
+                giver = type(info) == "table" and info.pickup or nil, follows = #steps > 0 }
         end
     end
     local info = details[questID]
-    steps[#steps + 1] = { id = questID, name = questName, giver = type(info) == "table" and info.pickup or nil }
+    steps[#steps + 1] = { id = questID, name = questName, giver = type(info) == "table" and info.pickup or nil,
+        follows = true }
     return steps
 end
 
@@ -70,23 +139,23 @@ local function FromQuestie(questID, questName)
         local npc = type(started) == "table" and type(started[1]) == "table" and started[1][1]
         return npc and Q(db, "QueryNPCSingle", npc, "name") or nil
     end
-    local steps, seen, current = {}, { [questID] = true }, questID
-    for _ = 1, MAX_STEPS do
-        local pre = Q(db, "QueryQuestSingle", current, "preQuestSingle")
-        local prev = type(pre) == "table" and pre[1] or nil
-        if not prev then
-            local group = Q(db, "QueryQuestSingle", current, "preQuestGroup")
-            prev = type(group) == "table" and group[1] or nil
-        end
-        if type(prev) ~= "number" or seen[prev] then break end
-        seen[prev] = true
-        table.insert(steps, 1, { id = prev, name = Q(db, "QueryQuestSingle", prev, "name"), giver = Giver(prev) })
-        current = prev
+    local function List(id, key)
+        local value = Q(db, "QueryQuestSingle", id, key)
+        return (type(value) == "table" and #value > 0) and value or nil
     end
-    if #steps == 0 then return nil end
-    steps[#steps + 1] = { id = questID, name = questName or Q(db, "QueryQuestSingle", questID, "name"),
-        giver = Giver(questID) }
-    return steps
+    return Chain.Build(questID, questName or Q(db, "QueryQuestSingle", questID, "name"), {
+        prereqs = function(id)
+            local group = List(id, "preQuestGroup")
+            if group then return { all = group } end
+            local single = List(id, "preQuestSingle")
+            return single and { any = single } or nil
+        end,
+        step = function(id) return { name = Q(db, "QueryQuestSingle", id, "name"), giver = Giver(id) } end,
+        fits = function(id)
+            return Chain.Fits(Q(db, "QueryQuestSingle", id, "requiredRaces"),
+                Q(db, "QueryQuestSingle", id, "requiredClasses"))
+        end,
+    })
 end
 
 --- Passos da chain até questID (nil se a quest não tem passos anteriores conhecidos).
