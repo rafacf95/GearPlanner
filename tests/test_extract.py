@@ -102,7 +102,19 @@ def make_questie(folder):
         9: ({1: "Quest Nine", 6: 0}, {}),
         10: ({1: "Quest Ten", 6: 178, 7: 2}, {2: [[2], []], 3: [[4], []], 13: [9],
                                               10: [None, None, [[105, None, 0], [106, None, 0]]]}),
-        11: ({1: "Quest Eleven"}, {}),
+        # Pré-requisitos: 11 pede TODAS (14 e 15); 15 pede UMA de 16 ou 17
+        11: ({1: "Quest Eleven"}, {12: [14, 15]}),
+        # 14: grupo com ID negativo (-19 = a 19, obrigatória) e membro com exclusiveTo (20 ou 21)
+        14: ({1: "Branch A"}, {12: [-19, 20]}),
+        15: ({1: "Branch B"}, {13: [16, 17]}),
+        # 16 sem pré-requisito próprio, mas é a próxima de 22 e de 23: uma delas
+        16: ({1: "Alliance Start"}, {}),
+        17: ({1: "Horde Start"}, {}),
+        19: ({1: "Must Do"}, {}),
+        20: ({1: "Shard A"}, {16: [21]}),
+        21: ({1: "Shard B"}, {16: [20]}),
+        22: ({1: "Breadcrumb One"}, {22: 16}),
+        23: ({1: "Breadcrumb Two"}, {22: 16}),
     }
     entity("Quest", quests)
     entity("Object", {})
@@ -288,6 +300,20 @@ def run(verbose=False):
         check("ancestral da chain incluído", quests[9][1] == "Quest Nine")
         check("quest do EG: quem recebe e raças (todas = 0)", tuple(quests[12].values()) == ("Forever Quest", 6, 0, 0, 0, 7, "101"),
               tuple(quests[12].values()))
+        # pré-requisitos com vários passos: todas = {a,b}; uma delas = {a,b,any=true}; os ramos entram na base
+        check("quest com grupo de pré-requisitos (todas)", 11 in quests and quests[11][5] is not None
+              and tuple(quests[11][5].values()) == (14, 15), quests[11][5] if 11 in quests else None)
+        any_of = quests[15][5] if 15 in quests else None
+        check("pré-requisito com opções (uma delas)", any_of is not None and any_of[1] == 16 and any_of[2] == 17
+              and any_of["any"] is True, any_of)
+        check("quests dos ramos incluídas", all(q in quests for q in (14, 15, 16, 17)))
+        group = quests[14][5] if 14 in quests else None
+        check("grupo: ID negativo vira a própria quest; membro com exclusiveTo vira {a,x}",
+              group is not None and group[1] == 19 and tuple(group[2].values()) == (20, 21), group)
+        check("quests do grupo e a exclusiva incluídas", all(q in quests for q in (19, 20, 21)))
+        crumbs = quests[16][5] if 16 in quests else None
+        check("próxima de várias quests (sem pré-requisito próprio): uma delas",
+              crumbs is not None and crumbs[1] == 22 and crumbs[2] == 23 and crumbs["any"] is True, crumbs)
         check("NPCs que recebem e iniciam entram na tabela", all(npcs[n] is not None for n in (4, 6, 7)))
         check("objeto com nome do EG", D["objects"][500] == "Old Chest")
         check("dungeons por constante", D["zones"][2057] == "Scholomance" and D["zones"][1581] == "The Deadmines")

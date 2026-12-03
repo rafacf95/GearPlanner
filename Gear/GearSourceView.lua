@@ -36,8 +36,13 @@ local STEP_COLORS = {
     done = { 0.25, 0.82, 0.25 }, next = { 1, 0.82, 0 }, todo = { 0.72, 0.72, 0.72 }, plain = { 1, 1, 1 },
 }
 
-local headers, rows, used = {}, {}, { headers = 0, rows = 0, chains = 0, steps = 0 }
-local chainHeads, steps = {}, {}
+-- Caixas da chain (um ramo cada): cabeçalho clicável com [+]/[-], o nome do 1º passo e "feitos/total"
+local GROUP_H, GROUP_INDENT = 24, 10
+local PLUS, MINUS = "Interface\\Buttons\\UI-PlusButton-Up", "Interface\\Buttons\\UI-MinusButton-Up"
+
+local headers, rows, used = {}, {}, { headers = 0, rows = 0, chains = 0, steps = 0, groups = 0 }
+local chainHeads, steps, groupHeads = {}, {}, {}
+local expanded = {} -- [chave da caixa] = true/false escolhido pelo jogador (até o /reload); nil = automático
 local title, text, wowhead
 local wowheadItem, wowheadName -- item do botão "Consultar no Wowhead"
 
@@ -168,6 +173,61 @@ local function StepCard(parent, index)
     return card
 end
 
+--- A caixa está aberta? A escolha do jogador; sem escolha, só a que tem o próximo passo.
+local function IsExpanded(group)
+    if expanded[group.key] ~= nil then return expanded[group.key] end
+    return group.hasNext == true
+end
+
+local function GroupHead(parent, index)
+    local head = groupHeads[index]
+    if head then return head end
+    head = CreateFrame("Button", nil, parent)
+    head:SetHeight(GROUP_H)
+    head.border = head:CreateTexture(nil, "BACKGROUND")
+    head.border:SetAllPoints()
+    head.bg = head:CreateTexture(nil, "BORDER")
+    head.bg:SetPoint("TOPLEFT", 1, -1)
+    head.bg:SetPoint("BOTTOMRIGHT", -1, 1)
+    head.bg:SetColorTexture(0.08, 0.08, 0.1, 0.85)
+    head.toggle = head:CreateTexture(nil, "ARTWORK")
+    head.toggle:SetSize(16, 16)
+    head.toggle:SetPoint("LEFT", 4, 0)
+    head.count = Text(head, "GameFontDisableSmall")
+    head.count:SetJustifyH("RIGHT")
+    head.count:SetPoint("RIGHT", -6, 0)
+    head.name = Text(head, "GameFontNormal")
+    head.name:SetPoint("LEFT", head.toggle, "RIGHT", 4, 0)
+    head.name:SetPoint("RIGHT", head.count, "LEFT", -6, 0)
+    if type(head.name.SetWordWrap) == "function" then head.name:SetWordWrap(false) end
+    head:SetScript("OnClick", function(self)
+        if not self.group then return end
+        expanded[self.group.key] = not IsExpanded(self.group)
+        ns.Bus:Fire("GEAR_DETAILS_CHANGED")
+    end)
+    groupHeads[index] = head
+    return head
+end
+
+local function FillGroup(head, group)
+    head.group = group
+    local open = IsExpanded(group)
+    head.toggle:SetTexture(open and MINUS or PLUS)
+    head.name:SetText(group.title or "?")
+    head.count:SetText(group.done .. "/" .. #group.steps)
+    local complete = group.done == #group.steps
+    local color = STEP_COLORS[complete and "done" or (group.hasNext and "next" or "todo")]
+    head.count:SetTextColor(color[1], color[2], color[3])
+    head.name:SetTextColor(color[1], color[2], color[3])
+    if group.hasNext then
+        head.border:SetColorTexture(1, 0.82, 0, 0.9)
+    else
+        head.border:SetColorTexture(0.35, 0.35, 0.35, 0.6)
+    end
+    head:Show()
+    return open
+end
+
 --- Preenche o cartão (passo de chain ou item de tópico) e devolve a altura (o nome pode quebrar).
 --- step = { index (número, só em chain), name, giver (linha de baixo), done, next, plain (branco) }.
 local function FillStep(card, step, width)
@@ -221,15 +281,16 @@ function View:Render(parent, width, itemName, detail, note, hint, itemID)
     for _, row in ipairs(rows) do row:Hide() end
     for _, head in ipairs(chainHeads) do head.title:Hide(); head.summary:Hide() end
     for _, card in ipairs(steps) do card:Hide() end
-    used.headers, used.rows, used.chains, used.steps = 0, 0, 0, 0
+    for _, head in ipairs(groupHeads) do head:Hide(); head.group = nil end
+    used.headers, used.rows, used.chains, used.steps, used.groups = 0, 0, 0, 0, 0
 
     local y = 0
     --- Põe a região na próxima posição. Texto: a largura vem antes da medida da altura
     --- (senão um texto que quebra em duas linhas é contado como uma e o seguinte sobe por cima).
-    local function Place(region, height, gap)
+    local function Place(region, height, gap, indent)
         region:ClearAllPoints()
-        region:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -y)
-        region:SetWidth(width)
+        region:SetPoint("TOPLEFT", parent, "TOPLEFT", indent or 0, -y)
+        region:SetWidth(width - (indent or 0))
         region:Show()
         if height == nil then
             local measured = ns.SafeCall(region.GetStringHeight, region)
@@ -276,10 +337,25 @@ function View:Render(parent, width, itemName, detail, note, hint, itemID)
         Place(head.title, nil, 2)
         head.summary:SetText(chain.summary or "")
         Place(head.summary, nil, 6)
-        for _, step in ipairs(chain.steps) do
+        local function Card(step, indent)
             used.steps = used.steps + 1
             local card = StepCard(parent, used.steps)
-            Place(card, FillStep(card, step, width), 4)
+            Place(card, FillStep(card, step, width - (indent or 0)), 4, indent)
+        end
+        if chain.groups then
+            -- Uma caixa por ramo (aberta: os passos embaixo, recuados); a quest do item por último
+            for _, group in ipairs(chain.groups) do
+                used.groups = used.groups + 1
+                local box = GroupHead(parent, used.groups)
+                local open = FillGroup(box, group)
+                Place(box, GROUP_H, 4)
+                if open then
+                    for _, step in ipairs(group.steps) do Card(step, GROUP_INDENT) end
+                end
+            end
+            if chain.final then Card(chain.final) end
+        else
+            for _, step in ipairs(chain.steps) do Card(step) end
         end
         y = y + 6
     end
@@ -356,6 +432,16 @@ function View:Steps()
     for i = 1, used.steps do out[#out + 1] = steps[i] end
     return out
 end
+
+--- Cabeçalhos das caixas da chain visíveis (para os testes).
+function View:Groups()
+    local out = {}
+    for i = 1, used.groups do out[#out + 1] = groupHeads[i] end
+    return out
+end
+
+--- Esquece o que o jogador abriu/fechou (para os testes).
+function View:ResetExpanded() expanded = {} end
 
 function View:ChainHeads()
     local out = {}

@@ -812,6 +812,8 @@ ns.Bus:Subscribe("GEAR_PLAN_CHANGED", function()
 end)
 ns.Bus:Subscribe("GEAR_OWNERSHIP_CHANGED", Queue)
 ns.Bus:Subscribe("GEAR_SOURCES_CHANGED", Queue)
+-- Caixa da chain aberta/fechada: só redesenha a coluna da direita (as origens não mudaram)
+ns.Bus:Subscribe("GEAR_DETAILS_CHANGED", function() if Visible() then UpdateDetails() end end)
 -- Fechar a aba (outra aba escolhida ou janela fechada) esconde o conteúdo
 ns.Bus:Subscribe("GEAR_TAB_CLOSED", function()
     if content and content:GetParent() == ns.GearTab:Host() then content:Hide() end

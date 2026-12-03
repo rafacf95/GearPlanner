@@ -9,7 +9,8 @@
 --                  (~q = só do Questie, ~e = só do EG);
 --    D.npcs[id] = { nome, área, 1 se boss, facção amiga ("A"/"H"/"") };
 --    D.quests[id] = { nome, quem recebe,
---    raças, classes, passo anterior, quem inicia }; D.objects, D.recipes[id] =
+--    raças, classes, passo anterior (número, {a,b} = todas ou {a,b,any=true} =
+--    uma delas), quem inicia }; D.objects, D.recipes[id] =
 --    { subclasse (profissão), nome }, D.zones[área] = dungeon, D.l10n (ptBR).
 --  Com o Questie ligado e instalado, as origens marcadas ~q ficam de fora
 --  (o Questie já as mostra ao vivo); as do EG continuam.
@@ -240,24 +241,37 @@ end
 -- Chain (para GearQuestChain)
 -- ----------------------------------------------------------------
 
-local MAX_STEPS = 40
-
---- Passos até questID pela base: { {id, name, giver} } ou nil sem passos anteriores.
+--- Passos até questID pela base: { {id, name, giver, follows} } ou nil sem passos anteriores.
+--- Campo 5 da quest: número (0 = nenhum), {a,b} = todas antes, {a,b,any=true} = uma delas;
+--- no grupo, {{a,x},b} = a (ou a exclusiva x) e b.
 function Source:ChainSteps(questID, questName)
     local D = Data()
     local quests = D and D.quests
     local row = quests and quests[questID]
     if not row then return nil end
     local function Giver(quest) return quest[6] and quest[6] ~= 0 and self:NpcName(quest[6]) or nil end
-    local steps, seen, current = {}, { [questID] = true }, row[5]
-    for _ = 1, MAX_STEPS do
-        local step = current and current ~= 0 and quests[current]
-        if not step or seen[current] then break end
-        seen[current] = true
-        table.insert(steps, 1, { id = current, name = self:QuestName(current), giver = Giver(step) })
-        current = step[5]
-    end
-    if #steps == 0 then return nil end
-    steps[#steps + 1] = { id = questID, name = questName or self:QuestName(questID), giver = Giver(row) }
-    return steps
+    return ns.GearQuestChain.Build(questID, questName or self:QuestName(questID), {
+        prereqs = function(id)
+            local quest = quests[id]
+            local prev = quest and quest[5]
+            -- Só os passos que a base conhece; membro {a,x} do grupo = uma das alternativas
+            local ids = {}
+            for _, p in ipairs(type(prev) == "table" and prev or { prev }) do
+                if type(p) == "number" and p ~= 0 and quests[p] then
+                    ids[#ids + 1] = p
+                elseif type(p) == "table" then
+                    local alts = {}
+                    for _, x in ipairs(p) do
+                        if type(x) == "number" and quests[x] then alts[#alts + 1] = x end
+                    end
+                    if #alts == 1 then ids[#ids + 1] = alts[1] elseif #alts > 1 then ids[#ids + 1] = alts end
+                end
+            end
+            if #ids == 0 then return nil end
+            if type(prev) == "table" and prev.any then return { any = ids } end
+            return { all = ids }
+        end,
+        step = function(id) return { name = self:QuestName(id), giver = Giver(quests[id]) } end,
+        fits = function(id) return ns.GearQuestChain.Fits(quests[id][3], quests[id][4]) end,
+    })
 end

@@ -2456,10 +2456,20 @@ test("gear: chain na coluna da direita em cartoes, um por passo", function()
     check(chain.steps[2].next and not chain.steps[2].done, "passo 2 e o proximo")
     local View = ns.GearSourceView
     local parent = CreateFrame("Frame", nil, UIParent)
+    View:ResetExpanded()
     View:Render(parent, 211, "Short Sword", detail)
     eq(View:ChainHeads()[1].title:GetText(), chain.title, "titulo desenhado")
+    -- Os passos antes da quest do item ficam numa caixa com o nome do 1o; ja feita, comeca fechada
+    local groups = View:Groups()
+    eq(#groups, 1, "uma caixa (chain simples)")
+    eq(groups[1].name:GetText(), "First Step", "caixa com o nome do primeiro passo")
+    eq(groups[1].count:GetText(), "1/1", "feitos da caixa")
+    eq(#View:Steps(), 1, "fechada: so a quest do item")
+    eq(View:Steps()[1].name:GetText(), "2. Final Step", "a quest do item fora da caixa")
+    H.script(groups[1], "OnClick")
+    View:Render(parent, 211, "Short Sword", detail)
     local cards = View:Steps()
-    eq(#cards, 2, "um cartao por passo")
+    eq(#cards, 2, "aberta: um cartao por passo")
     eq(cards[1].name:GetText(), "1. First Step", "numero e nome")
     eq(cards[1].giver:GetText(), "Rexxar", "quem entrega embaixo")
     check(cards[1].check:IsShown(), "marca de feito")
@@ -2485,6 +2495,151 @@ test("gear: chain na coluna da direita em cartoes, um por passo", function()
     eq(detail.topics[1].cards[1].name, "Final Step", "cartao da quest")
     ns.Config:Set("gear.showChains", true)
     UseData(EmptyData)
+end)
+
+--- Base com a arvore da quest 90647 do Forever: a quest do item pede TODAS de 3 ramos, que se juntam
+--- em passos anteriores (8002 e 8001); 8100 pede UMA de duas (Horda / Alianca).
+local function PrereqData()
+    UseData({
+        items = { [1001] = "q8000", [1003] = "q8100" },
+        npcs = { [9000] = { "Ketharas", 0, 0 } },
+        quests = {
+            [8000] = { "The Staff of the Mountain", 9000, 0, 0, { 8010, 8020, 8030 }, 9000 },
+            [8001] = { "The Pact", 9000, 0, 0, 0, 9000 },
+            [8002] = { "Heading Up the Mountain", 9000, 0, 0, 8001, 9000 },
+            [8009] = { "The Balance of Life and Death", 9000, 0, 0, 8002, 9000 },
+            [8010] = { "Stolen Life", 9000, 0, 0, 8009, 9000 },
+            [8019] = { "A Clever Creature", 9000, 0, 0, 8002, 9000 },
+            [8020] = { "Ashes of the Legion Ascent", 9000, 0, 0, 8019, 9000 },
+            [8029] = { "Taking to New Heights", 9000, 0, 0, 8001, 9000 },
+            [8030] = { "A Bit of the Sky", 9000, 0, 0, 8029, 9000 },
+            [8100] = { "Choice", 9000, 0, 0, { 8101, 8102, any = true }, 9000 },
+            [8101] = { "Alliance Way", 9000, 77, 0, 0, 9000 },  -- mascara da Alianca
+            [8102] = { "Horde Way", 9000, 178, 0, 0, 9000 },    -- mascara da Horda (Orc = bit 2)
+            -- Grupo com membro alternativo (exclusiveTo): 8201 ou 8202, e 8203
+            [8200] = { "Orb", 9000, 0, 0, { { 8201, 8202 }, 8203 }, 9000 },
+            [8201] = { "Shard of a Felhound", 9000, 0, 0, 0, 9000 },
+            [8202] = { "Shard of an Infernal", 9000, 0, 0, 0, 9000 },
+            [8203] = { "Bloodstone", 9000, 0, 0, 0, 9000 },
+        },
+    })
+end
+
+test("gear: chain com varios pre-requisitos (todas) vira caixas por ramo", function()
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    ns.GearSourceJournal:Reset()
+    PrereqData()
+    local done = { [8001] = true, [8002] = true, [8009] = true, [8010] = true }
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return done[id] == true end })
+    ns.GearQuestChain:Reset()
+    Sources:Reset()
+    local status = ns.GearQuestChain:Status(8000, "The Staff of the Mountain")
+    local ids = {}
+    for _, step in ipairs(status.steps) do ids[#ids + 1] = step.id end
+    eq(table.concat(ids, ","), "8001,8002,8009,8010,8019,8020,8029,8030,8000",
+        "cada ramo inteiro antes da quest do item, passos compartilhados uma vez")
+    eq(status.total, 9, "todos os passos")
+    eq(status.steps[status.nextIndex].id, 8019, "proximo = o primeiro que falta (ja pode ser pego)")
+    check(not status.steps[5].follows and not status.steps[7].follows and status.steps[2].follows, "onde comeca cada ramo")
+    -- Painel: 3 caixas com o nome do 1o passo; a do proximo passo aberta; a quest do item fora
+    local detail = Sources:Detail(1001)
+    local chain = detail.chains[1]
+    eq(#chain.groups, 3, "tres caixas")
+    eq(chain.groups[1].title, "The Pact", "caixa 1")
+    eq(chain.groups[2].title, "A Clever Creature", "caixa 2")
+    eq(chain.groups[3].title, "Taking to New Heights", "caixa 3")
+    eq(chain.final.name, "The Staff of the Mountain", "a quest do item fora das caixas")
+    local View = ns.GearSourceView
+    View:ResetExpanded()
+    local parent = CreateFrame("Frame", nil, UIParent)
+    local closedHeight = View:Render(parent, 211, "Staff", detail)
+    local groups = View:Groups()
+    eq(groups[1].count:GetText(), "4/4", "ramo feito")
+    eq(groups[2].count:GetText(), "0/2", "ramo do proximo passo")
+    local names = {}
+    for _, card in ipairs(View:Steps()) do names[#names + 1] = card.name:GetText() end
+    eq(table.concat(names, "|"), "5. A Clever Creature|6. Ashes of the Legion Ascent|9. The Staff of the Mountain",
+        "so a caixa do proximo passo aberta; numeracao continua")
+    -- Abrir a primeira caixa: os 4 passos aparecem e o painel cresce
+    H.script(groups[1], "OnClick")
+    local openHeight = View:Render(parent, 211, "Staff", detail)
+    eq(#View:Steps(), 7, "caixa 1 aberta")
+    check(openHeight > closedHeight, "painel mais alto")
+    -- Fechar a do proximo passo: a escolha do jogador vale
+    H.script(View:Groups()[2], "OnClick")
+    View:Render(parent, 211, "Staff", detail)
+    eq(#View:Steps(), 5, "caixa 2 fechada pelo jogador")
+    View:ResetExpanded()
+    UseData(EmptyData)
+end)
+
+test("gear: pre-requisito com opcoes (uma delas): a feita, senao a da raca", function()
+    FakeDataAddons() -- jogador Orc (Horda)
+    set("ForeverDungeonJournal_NS", nil)
+    set("QuestieLoader", nil)
+    PrereqData()
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function() return false end })
+    ns.GearQuestChain:Reset()
+    local steps = ns.GearQuestChain:Steps(8100, "Choice")
+    eq(steps[1].id, 8102, "nenhuma feita: a da raca do jogador")
+    eq(#steps, 2, "so uma das opcoes")
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return id == 8101 end })
+    ns.GearQuestChain:Reset()
+    eq(ns.GearQuestChain:Steps(8100, "Choice")[1].id, 8101, "a ja feita vence")
+    -- Membro do grupo com alternativas: a feita entra no lugar; nenhuma feita, a primeira
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return id == 8202 end })
+    ns.GearQuestChain:Reset()
+    local ids = {}
+    for _, step in ipairs(ns.GearQuestChain:Steps(8200, "Orb")) do ids[#ids + 1] = step.id end
+    eq(table.concat(ids, ","), "8202,8203,8200", "alternativa feita no grupo")
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function() return false end })
+    ns.GearQuestChain:Reset()
+    eq(ns.GearQuestChain:Steps(8200, "Orb")[1].id, 8201, "nenhuma feita: a primeira")
+    UseData(EmptyData)
+end)
+
+test("gear: chain pelo Questie com preQuestGroup (todas)", function()
+    FakeDataAddons()
+    set("ForeverDungeonJournal_NS", nil)
+    local db = rawget(_G, "QuestieLoader"):ImportModule("QuestieDB")
+    local quests = db.QueryQuestSingle
+    db.QueryQuestSingle = function(id, key)
+        local extra = {
+            [7300] = { name = "Goal", preQuestGroup = { 7301, 7302 } },
+            [7301] = { name = "Left", preQuestSingle = { 7303 } },
+            [7302] = { name = "Right" },
+            [7303] = { name = "Start" },
+        }
+        if extra[id] then return extra[id][key] end
+        return quests(id, key)
+    end
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function() return false end })
+    ns.GearQuestChain:Reset()
+    local steps = ns.GearQuestChain:Steps(7300, "Goal")
+    local ids = {}
+    for _, step in ipairs(steps) do ids[#ids + 1] = step.id end
+    eq(table.concat(ids, ","), "7303,7301,7302,7300", "os dois ramos do grupo")
+    check(steps[2].follows and not steps[3].follows, "ramo novo no Right")
+    -- Como o Questie: -7311 = a 7311 obrigatoria; 7312 vale feita pela exclusiva 7313
+    db.QueryQuestSingle = function(id, key)
+        local extra = {
+            [7310] = { name = "Orb", preQuestGroup = { -7311, 7312 } },
+            [7311] = { name = "Must" },
+            [7312] = { name = "Felhound", exclusiveTo = { 7313 } },
+            [7313] = { name = "Infernal", exclusiveTo = { 7312 } },
+        }
+        if extra[id] then return extra[id][key] end
+        return quests(id, key)
+    end
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return id == 7313 end })
+    ns.GearQuestChain:Reset()
+    ids = {}
+    for _, step in ipairs(ns.GearQuestChain:Steps(7310, "Orb")) do ids[#ids + 1] = step.id end
+    eq(table.concat(ids, ","), "7311,7313,7310", "ID negativo e exclusiva feita")
+    db.QueryQuestSingle = quests
+    ns.GearQuestChain:Reset()
 end)
 
 test("gear: origem por topicos em cartoes (quest, vendedor, drop) e sem a outra faccao", function()
