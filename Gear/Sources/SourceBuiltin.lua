@@ -242,7 +242,8 @@ end
 -- ----------------------------------------------------------------
 
 --- Passos até questID pela base: { {id, name, giver, follows} } ou nil sem passos anteriores.
---- Campo 5 da quest: número (0 = nenhum), {a,b} = todas antes, {a,b,any=true} = uma delas.
+--- Campo 5 da quest: número (0 = nenhum), {a,b} = todas antes, {a,b,any=true} = uma delas;
+--- no grupo, {{a,x},b} = a (ou a exclusiva x) e b.
 function Source:ChainSteps(questID, questName)
     local D = Data()
     local quests = D and D.quests
@@ -253,10 +254,18 @@ function Source:ChainSteps(questID, questName)
         prereqs = function(id)
             local quest = quests[id]
             local prev = quest and quest[5]
-            -- Só os passos que a base conhece
+            -- Só os passos que a base conhece; membro {a,x} do grupo = uma das alternativas
             local ids = {}
             for _, p in ipairs(type(prev) == "table" and prev or { prev }) do
-                if type(p) == "number" and p ~= 0 and quests[p] then ids[#ids + 1] = p end
+                if type(p) == "number" and p ~= 0 and quests[p] then
+                    ids[#ids + 1] = p
+                elseif type(p) == "table" then
+                    local alts = {}
+                    for _, x in ipairs(p) do
+                        if type(x) == "number" and quests[x] then alts[#alts + 1] = x end
+                    end
+                    if #alts == 1 then ids[#ids + 1] = alts[1] elseif #alts > 1 then ids[#ids + 1] = alts end
+                end
             end
             if #ids == 0 then return nil end
             if type(prev) == "table" and prev.any then return { any = ids } end

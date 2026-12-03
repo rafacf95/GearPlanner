@@ -48,7 +48,7 @@ ITEM = dict(name=1, npcDrops=2, objectDrops=3, itemDrops=4, questRewards=6, item
             vendors=14)
 NPC = dict(name=1, rank=6, zoneID=9, friendly=13)
 QUEST = dict(name=1, startedBy=2, finishedBy=3, races=6, classes=7, objectives=10, preGroup=12, preSingle=13,
-             nextInChain=22)
+             exclusiveTo=16, nextInChain=22)
 OBJECT = dict(name=1)
 
 
@@ -443,17 +443,22 @@ def _ids(value):
 
 
 def _prev_ids(prev):
-    """IDs dos passos anteriores (ver Builder.prev): 0, um ID ou (tipo, [IDs])."""
+    """IDs dos passos anteriores (ver Builder.prev): 0, um ID ou (tipo, [membros]); membro = ID ou
+    tupla de alternativas."""
     if isinstance(prev, tuple):
-        return list(prev[1])
+        out = []
+        for member in prev[1]:
+            out.extend(member if isinstance(member, tuple) else [member])
+        return out
     return [prev] if prev else []
 
 
 def _prev_lua(prev):
-    """Campo 5 de Data/Quests.lua: número, {a,b} (todas) ou {a,b,any=true} (uma delas)."""
+    """Campo 5 de Data/Quests.lua: número, {a,b} (todas), {a,b,any=true} (uma delas); no grupo, um
+    membro com alternativas (exclusiveTo) vira {a,x} dentro dele: {{a,x},b}."""
     if isinstance(prev, tuple):
-        ids = ",".join(str(i) for i in prev[1])
-        return "{%s%s}" % (ids, ",any=true" if prev[0] == "any" else "")
+        parts = [("{%s}" % ",".join(str(i) for i in m)) if isinstance(m, tuple) else str(m) for m in prev[1]]
+        return "{%s%s}" % (",".join(parts), ",any=true" if prev[0] == "any" else "")
     return "%d" % (prev or 0)
 
 
@@ -624,28 +629,47 @@ class Builder:
     # --- quests e chains -------------------------------------------------------
 
     def _prev_maps(self):
+        """Quem aponta cada quest como próxima (nextQuestInChain do Questie / nextQuestId do EG): listas."""
         prev_q, prev_e = {}, {}
         for qid in self.qdb.ids("Quest"):
             nxt = self.qdb.field("Quest", qid, QUEST["nextInChain"])
             if isinstance(nxt, int) and nxt > 0:
-                prev_q.setdefault(nxt, qid)
+                prev_q.setdefault(nxt, []).append(qid)
         for qid, quest in self.eg.quests.items():
             nxt = quest.get("nextQuestId")
             if isinstance(nxt, int) and nxt > 0:
-                prev_e.setdefault(nxt, qid)
+                prev_e.setdefault(nxt, []).append(qid)
         return prev_q, prev_e
 
     def prev(self, qid, prev_q, prev_e):
-        """Passos anteriores: 0 (nenhum), um ID, ("all", [IDs]) = preQuestGroup (todas) ou
-        ("any", [IDs]) = preQuestSingle com várias (uma delas basta)."""
+        """Passos anteriores: 0 (nenhum), um ID, ("all", [membros]) = preQuestGroup (todas) ou
+        ("any", [IDs]) = uma delas basta (preQuestSingle com várias, ou várias quests que apontam esta
+        como a próxima). Como no Questie (IsPreQuestGroupFulfilled): ID negativo no grupo = aquela quest,
+        obrigatória; membro com exclusiveTo vale feito por qualquer das exclusivas -> o membro vira a
+        tupla (ID, exclusivas...), "uma delas"."""
         if self.qdb.exists("Quest", qid):
-            for key, kind in (("preGroup", "all"), ("preSingle", "any")):
-                ids = list(dict.fromkeys(_ids(self.qdb.field("Quest", qid, QUEST[key]))))
-                if len(ids) == 1:
-                    return ids[0]
-                if ids:
-                    return (kind, ids)
-        return prev_q.get(qid) or prev_e.get(qid) or 0
+            group = list(dict.fromkeys(_ids(self.qdb.field("Quest", qid, QUEST["preGroup"]))))
+            if group:
+                members = []
+                for p in group:
+                    pid = abs(p)
+                    alts = [x for x in _ids(self.qdb.field("Quest", pid, QUEST["exclusiveTo"]))
+                            if x > 0 and x != pid] if p > 0 and self.qdb.exists("Quest", pid) else []
+                    members.append(tuple([pid] + alts) if alts else pid)
+                members = list(dict.fromkeys(members))
+                if len(members) == 1 and isinstance(members[0], int):
+                    return members[0]
+                return ("all", members)
+            single = list(dict.fromkeys(abs(p) for p in _ids(self.qdb.field("Quest", qid, QUEST["preSingle"]))))
+            if len(single) == 1:
+                return single[0]
+            if single:
+                return ("any", single)
+        for found in (prev_q.get(qid), prev_e.get(qid)):
+            if found:
+                ids = list(dict.fromkeys(found))
+                return ids[0] if len(ids) == 1 else ("any", ids)
+        return 0
 
     def required_gear(self, qid, in_q, eg_quest):
         """Equipamentos que a quest pede (objetivos de item do Questie e do EG): a versão original de um
@@ -837,7 +861,8 @@ def emit(out_dir, builder, qdb, eg):
     lines.append("}\n")
     put("Quests.lua", "[questID] = { nome, NPC que recebe, raças (máscara), classes (máscara), passo anterior,\n"
         "--  NPC que inicia[, \"equipamentos que a quest pede\"] }\n"
-        "--  Passo anterior: número (0 = nenhum), {a,b} = todas antes, {a,b,any=true} = uma delas basta.",
+        "--  Passo anterior: número (0 = nenhum), {a,b} = todas antes, {a,b,any=true} = uma delas basta;\n"
+        "--  no grupo, {{a,x},b} = a (ou a exclusiva x) e b.",
         "\n".join(lines))
 
     lines = ["D.objects = {"]

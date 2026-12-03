@@ -2516,6 +2516,11 @@ local function PrereqData()
             [8100] = { "Choice", 9000, 0, 0, { 8101, 8102, any = true }, 9000 },
             [8101] = { "Alliance Way", 9000, 77, 0, 0, 9000 },  -- mascara da Alianca
             [8102] = { "Horde Way", 9000, 178, 0, 0, 9000 },    -- mascara da Horda (Orc = bit 2)
+            -- Grupo com membro alternativo (exclusiveTo): 8201 ou 8202, e 8203
+            [8200] = { "Orb", 9000, 0, 0, { { 8201, 8202 }, 8203 }, 9000 },
+            [8201] = { "Shard of a Felhound", 9000, 0, 0, 0, 9000 },
+            [8202] = { "Shard of an Infernal", 9000, 0, 0, 0, 9000 },
+            [8203] = { "Bloodstone", 9000, 0, 0, 0, 9000 },
         },
     })
 end
@@ -2583,6 +2588,15 @@ test("gear: pre-requisito com opcoes (uma delas): a feita, senao a da raca", fun
     set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return id == 8101 end })
     ns.GearQuestChain:Reset()
     eq(ns.GearQuestChain:Steps(8100, "Choice")[1].id, 8101, "a ja feita vence")
+    -- Membro do grupo com alternativas: a feita entra no lugar; nenhuma feita, a primeira
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return id == 8202 end })
+    ns.GearQuestChain:Reset()
+    local ids = {}
+    for _, step in ipairs(ns.GearQuestChain:Steps(8200, "Orb")) do ids[#ids + 1] = step.id end
+    eq(table.concat(ids, ","), "8202,8203,8200", "alternativa feita no grupo")
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function() return false end })
+    ns.GearQuestChain:Reset()
+    eq(ns.GearQuestChain:Steps(8200, "Orb")[1].id, 8201, "nenhuma feita: a primeira")
     UseData(EmptyData)
 end)
 
@@ -2608,6 +2622,22 @@ test("gear: chain pelo Questie com preQuestGroup (todas)", function()
     for _, step in ipairs(steps) do ids[#ids + 1] = step.id end
     eq(table.concat(ids, ","), "7303,7301,7302,7300", "os dois ramos do grupo")
     check(steps[2].follows and not steps[3].follows, "ramo novo no Right")
+    -- Como o Questie: -7311 = a 7311 obrigatoria; 7312 vale feita pela exclusiva 7313
+    db.QueryQuestSingle = function(id, key)
+        local extra = {
+            [7310] = { name = "Orb", preQuestGroup = { -7311, 7312 } },
+            [7311] = { name = "Must" },
+            [7312] = { name = "Felhound", exclusiveTo = { 7313 } },
+            [7313] = { name = "Infernal", exclusiveTo = { 7312 } },
+        }
+        if extra[id] then return extra[id][key] end
+        return quests(id, key)
+    end
+    set("C_QuestLog", { IsQuestFlaggedCompleted = function(id) return id == 7313 end })
+    ns.GearQuestChain:Reset()
+    ids = {}
+    for _, step in ipairs(ns.GearQuestChain:Steps(7310, "Orb")) do ids[#ids + 1] = step.id end
+    eq(table.concat(ids, ","), "7311,7313,7310", "ID negativo e exclusiva feita")
     db.QueryQuestSingle = quests
     ns.GearQuestChain:Reset()
 end)

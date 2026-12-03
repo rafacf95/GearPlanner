@@ -44,7 +44,8 @@ function Chain.Fits(races, classes)
 end
 
 --- Passos até questID a partir de uma fonte:
----   source.prereqs(id) -> { all = {IDs} } | { any = {IDs} } | nil
+---   source.prereqs(id) -> { all = {membros} } | { any = {IDs} } | nil
+---                         (membro de "all" = ID ou {IDs} alternativos: uma delas, ex. exclusiveTo)
 ---   source.step(id)    -> { name, giver }
 ---   source.fits(id)    -> a quest serve para o jogador? (escolha em "uma delas")
 --- Devolve a lista { id, name, giver, follows } (a quest por último) ou nil sem passos anteriores.
@@ -62,7 +63,13 @@ function Chain.Build(questID, questName, source)
         local pre = source.prereqs(id)
         local list = {}
         if pre and pre.all then
-            list = pre.all
+            for _, member in ipairs(pre.all) do
+                if type(member) == "table" then
+                    if #member > 0 then list[#list + 1] = Choose(member) end
+                else
+                    list[#list + 1] = member
+                end
+            end
         elseif pre and pre.any and #pre.any > 0 then
             list = { Choose(pre.any) }
         end
@@ -145,10 +152,36 @@ local function FromQuestie(questID, questName)
     end
     return Chain.Build(questID, questName or Q(db, "QueryQuestSingle", questID, "name"), {
         prereqs = function(id)
+            -- Como o Questie (IsPreQuestGroupFulfilled): ID negativo = aquela quest, obrigatória;
+            -- membro com exclusiveTo vale feito por qualquer das exclusivas (uma delas)
             local group = List(id, "preQuestGroup")
-            if group then return { all = group } end
+            if group then
+                local members = {}
+                for _, p in ipairs(group) do
+                    if type(p) == "number" and p < 0 then
+                        members[#members + 1] = -p
+                    elseif type(p) == "number" then
+                        local exclusive = List(p, "exclusiveTo")
+                        if exclusive then
+                            local alts = { p }
+                            for _, x in ipairs(exclusive) do
+                                if type(x) == "number" and x > 0 and x ~= p then alts[#alts + 1] = x end
+                            end
+                            members[#members + 1] = #alts > 1 and alts or p
+                        else
+                            members[#members + 1] = p
+                        end
+                    end
+                end
+                return { all = members }
+            end
             local single = List(id, "preQuestSingle")
-            return single and { any = single } or nil
+            if not single then return nil end
+            local ids = {}
+            for _, p in ipairs(single) do
+                if type(p) == "number" then ids[#ids + 1] = math.abs(p) end
+            end
+            return { any = ids }
         end,
         step = function(id) return { name = Q(db, "QueryQuestSingle", id, "name"), giver = Giver(id) } end,
         fits = function(id)
