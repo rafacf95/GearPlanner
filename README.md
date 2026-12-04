@@ -34,6 +34,9 @@ piece comes from: dungeon boss, trash, quest chain, vendor, craft or container.
   step, **vendors** of your faction, **drops**, **world drops**, **containers**, **crafted items**
   (profession, recipe and where to get the recipe) and **upgrades** such as Tier 0.5 (the original
   item and where it drops). Items that come inside a box show where the box comes from.
+- Chains with **several prerequisites** show every quest line, each in a **collapsible box** named
+  after its first quest (steps done / total); the box with your next step opens by itself. **Click
+  a quest** to get its Wowhead link to copy.
 - **Works on its own**: the addon ships its own source data. Quests for another faction or class
   are hidden.
 - When no source is known, a **Check on Wowhead** button gives you the item's Wowhead link to copy.
@@ -161,6 +164,9 @@ cada peça: boss de dungeon, trash, chain de quests, vendedor, profissão ou cai
   **versões melhoradas** como o Tier 0.5 (o item original e onde cai) e itens que vêm **dentro de
   caixas**. Funciona sem outros addons: a base de dados vem junto. Sem origem conhecida, o botão
   **Consultar no Wowhead** dá o link do item para copiar.
+- **Chains com vários pré-requisitos**: todas as linhas de quests, cada uma numa **caixa que abre e
+  fecha** com o nome da primeira quest (feitos / total); a caixa do próximo passo já vem aberta.
+  **Clicar numa quest** dá o link dela no Wowhead para copiar.
 - **Encantamentos**: espaço pequeno ao lado de cabeça, pescoço, ombros, capa, peito, pulsos, mãos, pernas,
   pés e armas; só aparecem os que servem para o item planejado; mostra de onde vem cada um.
 - **Atributos** do plano (itens e encantamentos) comparados com o que você usa, com crítico, hit,
