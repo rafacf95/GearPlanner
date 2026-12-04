@@ -332,12 +332,13 @@ end
 ---   dungeons = { { place, level, location, rows = { { kind, name, index, ref, level, rare, mobs, builtin } } } }
 ---              (bosses e trash do ForeverDungeonJournal, viram cartões clicáveis; bosses da
 ---              base embutida viram cartões sem retrato, com builtin = true);
----   chains   = { { title, summary, steps = { { index, name, giver, done, next } },
+---   chains   = { { title, summary, steps = { { index, name, giver, done, next, questID } },
 ---                  groups = { { key, title, steps, done, hasNext } }, final = último passo } }
 ---              (groups = caixas por ramo, sem o último passo, que é a quest do item);
 ---              (quests com chain: um cartão por passo; só com a opção gear.showChains);
----   topics   = { { title, cards = { { name, giver, done, plain } } } }
----              (o resto por tópico, na ordem de TOPICS: um cartão por quest, vendedor, NPC...);
+---   topics   = { { title, cards = { { name, giver, done, plain, questID } } } }
+---              (o resto por tópico, na ordem de TOPICS: um cartão por quest, vendedor, NPC...;
+---              questID = cartão de quest, clicável para o link do Wowhead);
 ---   lines    = o que não tem tópico, em texto.
 
 local function Join(a, b)
@@ -360,7 +361,8 @@ local TOPICS = {
 
 local CARDS = {
     quest = function(e)
-        return { { name = e.questName or ("#" .. tostring(e.questID)), giver = e.giver, done = QuestDone(e.questID) } }
+        return { { name = e.questName or ("#" .. tostring(e.questID)), giver = e.giver, done = QuestDone(e.questID),
+            questID = type(e.questID) == "number" and e.questID or nil } }
     end,
     vendor = function(e) return { { name = e.who, giver = e.place } } end,
     drop = function(e)
@@ -437,7 +439,7 @@ function Sources:Detail(id)
             local steps = {}
             for i, step in ipairs(status.steps) do
                 steps[i] = { index = i, name = StepName(step), giver = step.giver, done = step.done == true,
-                    next = i == status.nextIndex }
+                    next = i == status.nextIndex, questID = type(step.id) == "number" and step.id or nil }
             end
             -- Caixas: uma por ramo (começa onde o passo não depende do anterior), com o nome do 1º passo;
             -- a quest do item (o último passo) fica fora das caixas

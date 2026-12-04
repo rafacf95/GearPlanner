@@ -169,6 +169,30 @@ local function StepCard(parent, index)
     card.name:SetPoint("TOPLEFT", STEP_LEFT, -STEP_PAD)
     card.giver = Text(card, "GameFontDisableSmall")
     card.giver:SetPoint("TOPLEFT", card.name, "BOTTOMLEFT", 0, -2)
+    -- Cartão de quest: clique abre o link do Wowhead (para copiar); destaque e dica com o mouse em cima
+    card.hover = card:CreateTexture(nil, "ARTWORK")
+    card.hover:SetPoint("TOPLEFT", 1, -1)
+    card.hover:SetPoint("BOTTOMRIGHT", -1, 1)
+    card.hover:SetColorTexture(1, 1, 1, 0.08)
+    card.hover:Hide()
+    card:SetScript("OnEnter", function(self)
+        if not self.questID then return end
+        self.hover:Show()
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(self.questName or "?", 1, 1, 1)
+        GameTooltip:AddLine(L["Click to copy the Wowhead link."], 0.8, 0.8, 0.8)
+        GameTooltip:Show()
+    end)
+    card:SetScript("OnLeave", function(self)
+        self.hover:Hide()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    card:SetScript("OnMouseUp", function(self, button)
+        if not self.questID or (button and button ~= "LeftButton") then return end
+        ns.LinkPopup:Show(string.format(L["Wowhead: %s"], self.questName or ("#" .. self.questID)),
+            ns.LinkPopup.WowheadQuest(self.questID))
+    end)
     steps[index] = card
     return card
 end
@@ -229,8 +253,14 @@ local function FillGroup(head, group)
 end
 
 --- Preenche o cartão (passo de chain ou item de tópico) e devolve a altura (o nome pode quebrar).
---- step = { index (número, só em chain), name, giver (linha de baixo), done, next, plain (branco) }.
+--- step = { index (número, só em chain), name, giver (linha de baixo), done, next, plain (branco),
+--- questID (cartão de quest: clicável para o link do Wowhead) }.
 local function FillStep(card, step, width)
+    -- O cartão é reaproveitado: só o de quest recebe o clique
+    card.questID = type(step.questID) == "number" and step.questID or nil
+    card.questName = card.questID and step.name or nil
+    card.hover:Hide()
+    card:EnableMouse(card.questID ~= nil)
     local textWidth = width - STEP_LEFT - 6
     card:SetWidth(width)
     card.name:SetWidth(textWidth)
