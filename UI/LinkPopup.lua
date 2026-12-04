@@ -61,3 +61,8 @@ end
 function LinkPopup.WowheadItem(id)
     return "https://www.wowhead.com/forever/item=" .. tostring(id)
 end
+
+--- Link da quest no Wowhead (WoW Forever).
+function LinkPopup.WowheadQuest(id)
+    return "https://www.wowhead.com/forever/quest=" .. tostring(id)
+end

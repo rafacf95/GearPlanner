@@ -45,6 +45,7 @@ ns.RegisterLocale("ptBR", {
     ["Unknown source."] = "Origem desconhecida.",
     ["Unknown source. The ForeverDungeonJournal addon may know it (raids and Forever dungeons)."] = "Origem desconhecida. O addon ForeverDungeonJournal talvez saiba (raids e dungeons do Forever).",
     ["Check on Wowhead"] = "Consultar no Wowhead",
+    ["Click to copy the Wowhead link."] = "Clique para copiar o link do Wowhead.",
     ["Wowhead: %s"] = "Wowhead: %s",
     ["Press Ctrl+C to copy the link and open it in your browser."] = "Pressione Ctrl+C para copiar o link e abra no navegador.",
     ["Use the built-in data (works without other addons)"] = "Usar a base embutida (funciona sem outros addons)",

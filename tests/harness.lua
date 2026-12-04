@@ -2562,6 +2562,16 @@ test("gear: chain com varios pre-requisitos (todas) vira caixas por ramo", funct
     for _, card in ipairs(View:Steps()) do names[#names + 1] = card.name:GetText() end
     eq(table.concat(names, "|"), "5. A Clever Creature|6. Ashes of the Legion Ascent|9. The Staff of the Mountain",
         "so a caixa do proximo passo aberta; numeracao continua")
+    -- Clique no passo da chain e na quest do item: link da quest no Wowhead
+    H.popup = nil
+    H.script(View:Steps()[1], "OnMouseUp", "LeftButton")
+    eq(H.popup and H.popup.editBox:GetText(), "https://www.wowhead.com/forever/quest=8019", "link do passo")
+    H.popup = nil
+    H.script(View:Steps()[3], "OnMouseUp", "LeftButton")
+    eq(H.popup and H.popup.editBox:GetText(), "https://www.wowhead.com/forever/quest=8000", "link da quest do item")
+    H.popup = nil
+    H.script(View:Steps()[1], "OnMouseUp", "RightButton")
+    check(H.popup == nil, "botao direito nao abre")
     -- Abrir a primeira caixa: os 4 passos aparecem e o painel cresce
     H.script(groups[1], "OnClick")
     local openHeight = View:Render(parent, 211, "Staff", detail)
@@ -2680,6 +2690,18 @@ test("gear: origem por topicos em cartoes (quest, vendedor, drop) e sem a outra 
     eq(select(2, cards[1].name:GetTextColor()), 0.82, "concluida em verde")
     eq(cards[2].name:GetText(), "Mokvar", "cartao sem numero")
     eq(select(3, cards[2].name:GetTextColor()), 1, "nome em branco")
+    -- Cartao de quest: clique abre o link do Wowhead; vendedor e drop sem clique
+    check(cards[1]:IsMouseEnabled() and not cards[2]:IsMouseEnabled() and not cards[3]:IsMouseEnabled(),
+        "so o cartao de quest recebe clique")
+    H.script(cards[1], "OnEnter")
+    has(table.concat(S(GameTooltip).lines, "\n"), L["Click to copy the Wowhead link."], "dica no cartao de quest")
+    H.script(cards[1], "OnLeave")
+    H.popup = nil
+    H.script(cards[2], "OnMouseUp", "LeftButton")
+    check(H.popup == nil, "vendedor nao abre link")
+    H.script(cards[1], "OnMouseUp", "LeftButton")
+    eq(H.popup and H.popup.editBox:GetText(), "https://www.wowhead.com/forever/quest=7001", "link da quest")
+    H.popup = nil
     has(View:Text(), string.format(L["Note: %s"], "Ask the guild"), "nota continua em texto no final")
     -- Tooltip do espaco continua em texto de uma linha por origem
     has(Joined(1009), string.format(L["Drop: %s"], "Risen Warrior (12%)"), "tooltip com a chance no nome")
