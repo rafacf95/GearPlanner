@@ -2,8 +2,8 @@
 --  Data/Places.lua (GERADO por tools/extract_data.py; não editar à mão)
 --  Objetos, receitas ({ subclasse = profissão, nome }), caixas ([item] = nome) e dungeons
 --  ([área] = nome).
---  Fontes: QuestieDB 1.1.10 (e1850586952b), GPLv3;
---  EG Link Forever (1.60.1.70205..1.60.1.71139), CC BY 4.0: Data from Efficient Games
+--  Fontes: QuestieDB 1.1.15 (8495a119bb78), GPLv3;
+--  EG Link Forever (1.60.1.70205..1.60.1.71619), CC BY 4.0: Data from Efficient Games
 --  (https://efficient.games), licensed under CC BY 4.0. Dados alterados:
 --  selecionados, juntados entre versões e resumidos.
 -- ============================================================
@@ -14,6 +14,7 @@ D.objects = {
 [2039]="Hidden Strongbox",
 [2560]="Half-Buried Bottle",
 [2714]="Alterac Granite",
+[2843]="Battered Chest",
 [2844]="Battered Chest",
 [2847]="Tattered Chest",
 [2849]="Battered Chest",
@@ -36,6 +37,7 @@ D.objects = {
 [19020]="Box of Assorted Parts",
 [74448]="Large Solid Chest",
 [75293]="Large Battered Chest",
+[75295]="Large Iron Bound Chest",
 [75296]="Large Iron Bound Chest",
 [75298]="Large Solid Chest",
 [75299]="Large Solid Chest",
@@ -89,6 +91,7 @@ D.objects = {
 [433593]="Zum'Rah's Satchel",
 [618822]="Ancient Sword",
 [626718]="Dented Chest",
+[665113]="Del'lynar's Effects",
 [676051]="Ancient Heirloom",
 }
 
@@ -200,7 +203,6 @@ D.recipes = {
 [7984]={4,"Plans: Ornate Mithril Gloves"},
 [7985]={4,"Plans: Ornate Mithril Shoulder"},
 [7990]={4,"Plans: Heavy Mithril Helm"},
-[7991]={4,"Plans: Mithril Scale Shoulders"},
 [7992]={4,"Plans: Blue Glittering Axe"},
 [7993]={4,"Plans: Dazzling Mithril Rapier"},
 [7995]={4,"Plans: Mithril Scale Bracers"},
@@ -272,7 +274,7 @@ D.recipes = {
 [12688]={4,"Plans: Imperial Plate Belt"},
 [12689]={4,"Plans: Radiant Breastplate"},
 [12690]={4,"Plans: Imperial Plate Bracers"},
-[12691]={1,"Plans: Wildthorn Mail"},
+[12691]={1,"Pattern: Wildthorn Mail"},
 [12693]={4,"Plans: Thorium Boots"},
 [12694]={4,"Plans: Thorium Helm"},
 [12695]={4,"Plans: Radiant Gloves"},
@@ -283,7 +285,7 @@ D.recipes = {
 [12700]={4,"Plans: Imperial Plate Boots"},
 [12701]={4,"Plans: Imperial Plate Helm"},
 [12702]={4,"Plans: Radiant Circlet"},
-[12703]={1,"Plans: Storm Gauntlets"},
+[12703]={1,"Pattern: Storm Gauntlets"},
 [12704]={4,"Plans: Thorium Leggings"},
 [12705]={4,"Plans: Imperial Plate Chest"},
 [12706]={4,"Plans: Runic Plate Shoulders"},
@@ -292,7 +294,7 @@ D.recipes = {
 [12713]={4,"Plans: Radiant Leggings"},
 [12714]={4,"Plans: Runic Plate Helm"},
 [12715]={4,"Plans: Imperial Plate Leggings"},
-[12716]={1,"Plans: Helm of the Great Chief"},
+[12716]={1,"Pattern: Helm of the Great Chief"},
 [12717]={4,"Plans: Lionheart Helm"},
 [12718]={4,"Plans: Runic Breastplate"},
 [12719]={4,"Plans: Runic Plate Leggings"},
@@ -300,7 +302,7 @@ D.recipes = {
 [12725]={4,"Plans: Enchanted Thorium Helm"},
 [12726]={4,"Plans: Enchanted Thorium Leggings"},
 [12727]={4,"Plans: Enchanted Thorium Breastplate"},
-[12728]={1,"Plans: Invulnerable Mail"},
+[12728]={1,"Pattern: Invulnerable Mail"},
 [12819]={4,"Plans: Ornate Thorium Handaxe"},
 [12821]={4,"Plans: Dawn's Edge"},
 [12823]={4,"Plans: Huge Thorium Battleaxe"},
@@ -1240,16 +1242,17 @@ D.containers = {
 [4637]="Steel Lockbox",
 [4638]="Reinforced Steel Lockbox",
 [5758]="Mithril Lockbox",
+[5759]="Thorium Lockbox",
 [5760]="Eternium Lockbox",
 [6352]="Waterlogged Crate",
 [6353]="Small Chest",
 [6354]="Small Locked Chest",
 [6355]="Sturdy Locked Chest",
 [6356]="Battered Chest",
-[6647]="Bloated Catfish",
+[6647]="Bloated Bristle Whisker Catfish",
 [6827]="Box of Supplies",
 [7190]="Scorched Rocket Boots",
-[8366]="Bloated Trout",
+[8366]="Bloated Mithril Head Trout",
 [9265]="Cuergo's Hidden Treasure",
 [9276]="Pirate's Footlocker",
 [9363]="Sparklematic-Wrapped Box",
@@ -1267,7 +1270,7 @@ D.containers = {
 [12849]="Demon Kissed Sack",
 [13875]="Ironbound Locked Chest",
 [13881]="Bloated Redgill",
-[13891]="Bloated Salmon",
+[13891]="Bloated Whitescale Salmon",
 [13918]="Reinforced Locked Chest",
 [15103]="Corrupt Tested Sample",
 [15902]="A Crazy Grab Bag",
@@ -1315,6 +1318,7 @@ D.containers = {
 [227357]="Unstoppable Gloves and Belt Set",
 [227359]="Feline Boots, Legs, and Shoulders Set",
 [227360]="Astral Boots, Legs, and Shoulders Set",
+[227361]="Guardian's Boots, Legs, and Shoulders Set",
 [227365]="Mender's Boots, Legs, and Shoulders Set",
 [227366]="Pursuer's Boots, Legs, and Shoulders Set",
 [227368]="Merciful Boots, Legs, and Shoulders Set",
@@ -1331,6 +1335,7 @@ D.containers = {
 [227382]="Unstoppable Boots, Legs, and Shoulders Set",
 [227383]="Feline Helm and Chestpiece Set",
 [227384]="Astral Helm and Chestpiece Set",
+[227385]="Guardian's Helm and Chestpiece Set",
 [227387]="Mender's Helm and Chestpiece Set",
 [227388]="Pursuer's Helm and Chestpiece Set",
 [227390]="Merciful Helm and Chestpiece Set",
@@ -1484,4 +1489,5 @@ D.zones = {
 [16732]="Excavation Site: Wetlands",
 [16842]="Krol'dok Stronghold",
 [16919]="The Hall of Thanes",
+[1003052]="The Barrow Deeps",
 }

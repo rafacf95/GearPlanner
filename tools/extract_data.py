@@ -41,6 +41,7 @@ MAX_CHAIN = 40      # passos seguidos para trás numa chain
 MIN_WINDOWS = 10    # janelas de saque para mostrar a chance de drop
 GEAR_CLASSES = (2, 4)
 RECIPE_CLASS = 9
+SYNTHETIC_AREA = 1000000   # + mapa: área própria das instâncias sem área no cliente nem no Questie
 RECIPE_PREFIX = re.compile(r"^(?:Plans|Pattern|Schematic|Formula|Recipe|Manual|Design|Technique): (.+)$")
 
 # Campos do QuestieDB (src/meta/*Meta.lua)
@@ -292,6 +293,7 @@ class EGLink:
         self.quests = {}
         self.turnin, self.starter = {}, {}
         self.npc_names, self.npc_class, self.npc_instance, self.npc_side = {}, {}, {}, {}
+        self.npc_map = {}       # [npc] = mapa (instância) do combat log ou do encontro; versão mais nova vence
         self.object_names = {}
         self.item_names = {}    # itens que o servidor mandou (item_hotfixes): nomes dos itens do Forever
         for build in builds:
@@ -302,6 +304,16 @@ class EGLink:
             data = self._load(build, "encounters.json")
             for eid, enc in (data or {}).get("encounters", {}).items():
                 self.encounters[int(eid)] = enc
+                for boss in enc.get("bosses") or []:
+                    if enc.get("map") is not None:
+                        self.npc_map[int(boss)] = enc["map"]
+            # Mapa (instância) onde o combat log viu a criatura: o local dos NPCs que o Questie não tem
+            data = self._load(build, "creatures.json")
+            for nid, c in (data or {}).get("creatures", {}).items():
+                for pos in ((c or {}).get("combatLog") or {}).get("positions") or []:
+                    if isinstance(pos, dict) and pos.get("map") is not None:
+                        self.npc_map[int(nid)] = pos["map"]
+                        break
             data = self._load(build, "quests.enUS.json")
             for qid, quest in (data or {}).get("quests", {}).items():
                 self.quests[int(qid)] = quest           # versão mais nova vence
@@ -432,6 +444,12 @@ class EGLink:
 # Junção
 # ----------------------------------------------------------------------------
 
+def _plain(name):
+    """Nome para comparar instâncias: minúsculo e sem o artigo inicial ("The Barrow Deeps" = "Barrow Deeps")."""
+    name = (name or "").strip().lower()
+    return name[4:] if name.startswith("the ") else name
+
+
 def _tag(in_q, in_e):
     if in_q and in_e:
         return ""
@@ -475,6 +493,8 @@ def _race_mask(hexmask):
 class Builder:
     def __init__(self, qdb, eg, wago=None):
         self.wago = wago
+        self._client_classes = None   # [itemID] = (classe, subclasse) da tabela Item do cliente
+        self._zones = None
         self.enchants, self.enchant_options, self.enchant_items = {}, [], {}
         self.qdb, self.eg = qdb, eg
         self.items = {}       # id -> [tokens]
@@ -492,6 +512,22 @@ class Builder:
         if not self.qdb.exists("Item", iid):
             return None
         return self.qdb.field("Item", iid, ITEM[key])
+
+    def item_class(self, iid):
+        """(classe, subclasse) do Questie; se ele não tiver a classe (itens novos do Forever), a da tabela
+        Item do cliente (wago)."""
+        cls = self.qdb.field("Item", iid, ITEM["cls"])
+        if cls is not None:
+            return cls, self.qdb.field("Item", iid, ITEM["subClass"])
+        if self._client_classes is None:
+            self._client_classes = {}
+            if self.wago is not None:
+                for r in self.wago.rows("Item"):
+                    try:
+                        self._client_classes[int(r["ID"])] = (int(r["ClassID"]), int(r["SubclassID"]))
+                    except (KeyError, TypeError, ValueError):
+                        pass
+        return self._client_classes.get(iid, (None, None))
 
     def sources(self, iid):
         tokens = []
@@ -540,7 +576,7 @@ class Builder:
         self._eg_reward_items = set(self._eg_item_quests)
         gear, by_name, recipes = set(), defaultdict(list), []
         for iid in qdb.ids("Item"):
-            cls = qdb.field("Item", iid, ITEM["cls"])
+            cls = self.item_class(iid)[0]
             if cls in GEAR_CLASSES:
                 gear.add(iid)
                 name = qdb.field("Item", iid, ITEM["name"])
@@ -574,7 +610,7 @@ class Builder:
             if m and m.group(1) in by_name:
                 for iid in by_name[m.group(1)]:
                     crafted[iid].append(rid)
-                self.recipes[rid] = (qdb.field("Item", rid, ITEM["subClass"]) or 0,
+                self.recipes[rid] = (self.item_class(rid)[1] or 0,
                                      qdb.field("Item", rid, ITEM["name"]))
         # Caixas: o equipamento vem dentro de um item que se abre (Questie itemDrops + caixas abertas no EG)
         boxed = {}
@@ -736,8 +772,38 @@ class Builder:
 
     # --- tabelas de apoio ------------------------------------------------------
 
+    def zones(self):
+        """As zonas do Questie mais as instâncias que só o EG viu (dungeons e raids novas do Forever):
+        a área vem da tabela Map do cliente, de uma dungeon com o mesmo nome ou, sem nenhuma das duas,
+        de um ID próprio (SYNTHETIC_AREA + mapa), que só a base conhece."""
+        if self._zones is not None:
+            return self._zones
+        dungeons, alias, instances = (dict(t) for t in self.qdb.zones())
+        maps = {}
+        if self.wago is not None:
+            for r in self.wago.rows("Map"):
+                try:
+                    if int(r["InstanceType"]) in (1, 2):
+                        maps[int(r["ID"])] = (int(r["AreaTableID"] or 0), r["MapName_lang"])
+                except (KeyError, TypeError, ValueError):
+                    pass
+        by_name = {_plain(name): area for area, name in dungeons.items()}
+        for map_id in sorted(set(self.eg.npc_map.values()) | set(self.eg.npc_instance.values())):
+            if map_id in instances or map_id not in maps:
+                continue
+            area, name = maps[map_id]
+            if area <= 0:
+                area = by_name.get(_plain(name)) or SYNTHETIC_AREA + map_id
+            area = alias.get(area, area)
+            if area not in dungeons and name:
+                dungeons[area] = name
+                by_name[_plain(name)] = area
+            instances[map_id] = area
+        self._zones = (dungeons, alias, instances)
+        return self._zones
+
     def npc_rows(self):
-        dungeons, alias, instances = self.qdb.zones()
+        dungeons, alias, instances = self.zones()
         rows = {}
         for nid in sorted(self.npc_ids):
             in_q = self.qdb.exists("Npc", nid)
@@ -746,7 +812,7 @@ class Builder:
                 continue
             zone = self.qdb.field("Npc", nid, NPC["zoneID"]) if in_q else 0
             if not isinstance(zone, int) or zone <= 0:
-                zone = instances.get(self.eg.npc_instance.get(nid), 0)
+                zone = instances.get(self.eg.npc_instance.get(nid)) or instances.get(self.eg.npc_map.get(nid), 0)
             zone = alias.get(zone, zone)
             rank = self.qdb.field("Npc", nid, NPC["rank"]) if in_q else None
             # Boss de dungeon costuma ter rank 1 (elite) como o trash: na dungeon, quem sozinho
@@ -820,7 +886,7 @@ def emit(out_dir, builder, qdb, eg):
     head = dict(qversion=qdb.version or "?", qcommit=(qdb.commit or "?")[:12],
                 egbuilds="%s..%s" % (eg.builds[0], eg.builds[-1]))
     npcs, objects = builder.npc_rows(), builder.object_rows()
-    dungeons, alias, _ = qdb.zones()
+    dungeons, alias, _ = builder.zones()
     files = []
 
     def put(name, what, body, prefix=""):

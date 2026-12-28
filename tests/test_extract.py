@@ -87,6 +87,10 @@ def make_questie(folder):
         109: ({1: "Test Armor Kit", 12: 0, 13: 8}, {14: [2]}),
         110: ({1: "Scroll of Test Agility", 12: 0, 13: 8}, {}),
         111: ({1: "Test Signet", 12: 0, 13: 8}, {6: [11]}),       # aplica no ombro; o item 112 não existe
+        # Itens novos do Forever sem classe no Questie: a classe vem da tabela Item do cliente
+        113: ({1: "Raid Gauntlets"}, {2: [1]}),     # armadura no cliente
+        114: ({1: "Raid Shard"}, {2: [1]}),         # classe 15 no cliente: fica de fora
+        115: ({1: "Raid Ring", 12: 4, 13: 0}, {}),  # drop de NPCs que só o EG conhece (instâncias novas)
         400: ({1: "Glove Box", 12: 15, 13: 0}, {}),
     }
     entity("Item", items)
@@ -139,7 +143,8 @@ def make_questie(folder):
     os.makedirs(zones)
     with open(os.path.join(zones, "dungeons.lua"), "w", encoding="utf-8") as fh:
         fh.write('local dungeons = {\n    [1581] = {"The Deadmines",{10029},40,{{40, 42.5, 71.7}}},\n'
-                 '    [ZoneDB.zoneIDs.SCHOLOMANCE] = {"Scholomance",nil,28,{}},\n}\n')
+                 '    [ZoneDB.zoneIDs.SCHOLOMANCE] = {"Scholomance",nil,28,{}},\n'
+                 '    [3606] = {"Hyjal Summit",nil,440,{}},\n}\n')
     with open(os.path.join(zones, "instanceIdToAreaId.lua"), "w", encoding="utf-8") as fh:
         fh.write("ZoneDB.instanceIdToAreaId = {\n    [36] = ZoneDB.zoneIDs.THE_DEADMINES,\n    [289] = 2057,\n}\n")
     enum = os.path.join(folder, "src", "corrections", "enum")
@@ -162,12 +167,20 @@ def make_eglink(repo):
             "npc:3": {"windows": 4, "items": {"300": {"drops": 1}},
                       "positions": [{"instance": 289, "uiMap": 0}]},
             "object:500|spell:3365": {"windows": 2, "items": {"105": {"drops": 1}}},
+            "npc:31|group": {"windows": 1, "items": {"115": {"drops": 1}}},
+            "npc:32|group": {"windows": 1, "items": {"115": {"drops": 1}}},
+            "npc:33|group": {"windows": 1, "items": {"115": {"drops": 1}}},
         },
         "kills": {"npc:1": {"deaths": 20, "empty": 0, "unknown": 0},
                   "npc:1|group": {"deaths": 5, "empty": 5}},
         "rolls": {"encounter:7|threshold:2": {"kills": 3, "items": {"301": {"drops": 1}}}},
     })
-    put("1.60.1.100", "encounters.json", {"encounters": {"7": {"name": "Big Boss", "bosses": [8]}}})
+    put("1.60.1.100", "encounters.json", {"encounters": {"7": {"name": "Big Boss", "bosses": [8]},
+                                                          "9": {"name": "Summit Boss", "map": 2981, "bosses": [32]}}})
+    # Mapa do combat log: instâncias que o Questie não liga a uma área
+    put("1.60.1.100", "creatures.json", {"creatures": {
+        "31": {"combatLog": {"positions": [{"map": 3052, "x": 1.0}]}},
+        "33": {"combatLog": {"positions": [{"map": 2959, "x": 1.0}]}}}})
     put("1.60.1.100", "quests.enUS.json", {"quests": {
         "11": {"title": "Quest Eleven (old)", "rewards": {"items": [{"itemId": 999, "count": 1}]}},
         "13": {"title": "Box Quest", "objectives": [{"type": "item", "objectId": 105}],
@@ -177,7 +190,9 @@ def make_eglink(repo):
                "rewards": {"choices": [{"itemId": 300, "count": 1}]}},
     }})
     put("1.60.1.100", "creature_details.enUS.json", {"creatures": {
-        "3": {"name": "Forever Mob", "classification": 1}, "8": {"name": "Big Boss", "classification": 1}}})
+        "3": {"name": "Forever Mob", "classification": 1}, "8": {"name": "Big Boss", "classification": 1},
+        "31": {"name": "Barrow Boss", "classification": 3}, "32": {"name": "Summit Boss", "classification": 1},
+        "33": {"name": "Dalaran Mage", "classification": 1}}})
     put("1.60.1.100", "object_details.enUS.json", {"objects": {"500": {"name": "Old Chest"}}})
     put("1.60.1.100", "item_hotfixes.enUS.json", {"items": {"300": {"status": "valid", "name": "Forever Ring"},
                                                              "302": {"status": "invalid"}}})
@@ -230,6 +245,10 @@ def make_wago(folder, build):
     table("SkillLineAbility", ["ID", "SkillLine", "Spell", "MinSkillLineRank"],
           [(1, 333, 500, 1), (2, 333, 800, 1), (3, 333, 900, 1)])
     table("ItemEffect", ["ID", "TriggerType", "SpellID"], [(1, 6, 500), (2, 0, 600), (3, 0, 500), (4, 0, 1000), (5, 0, 1100)])
+    table("Item", ["ID", "ClassID", "SubclassID"], [(113, 4, 4), (114, 15, 0), (100, 0, 0)])
+    table("Map", ["ID", "MapName_lang", "InstanceType", "AreaTableID"],
+          [(3052, "The Barrow Deeps", 2, 0), (2981, "Hyjal Summit", 2, 0), (2959, "City of Dalaran", 1, 16544),
+           (0, "Eastern Kingdoms", 0, 0)])
     table("ItemXItemEffect", ["ID", "ItemEffectID", "ItemID"], [(1, 1, 108), (2, 2, 109), (3, 3, 110), (4, 4, 111), (5, 5, 112)])
 
 
@@ -276,6 +295,19 @@ def run(verbose=False):
         check("drop único + objeto do EG", items[105] == "d1~q,o500~e", items[105])
         check("drop do mundo", items[103] == "w7~q", items[103])
         check("não equipável fica de fora", items[106] is None)
+        check("sem classe no Questie: usa a do cliente", items[113] == "d1~q", items[113])
+        check("sem classe no Questie e não equipável no cliente fica de fora", items[114] is None, items[114])
+        check("classe do Questie vence a do cliente", items[100] is not None)
+        # Instâncias novas: área do cliente, dungeon com o mesmo nome ou área própria
+        zones = D["zones"]
+        check("drop de NPCs só do EG", items[115] == "d31~e,d32~e,d33~e", items[115])
+        check("instância sem área: área própria com o nome do cliente",
+              npcs[31][2] == X.SYNTHETIC_AREA + 3052 and zones[X.SYNTHETIC_AREA + 3052] == "The Barrow Deeps"
+              and npcs[31][3] == 1, tuple(npcs[31].values()))
+        check("instância pelo nome da dungeon (mapa do encontro)", npcs[32][2] == 3606 and npcs[32][3] == 1,
+              tuple(npcs[32].values()))
+        check("instância com área no cliente", npcs[33][2] == 16544 and zones[16544] == "City of Dalaran",
+              tuple(npcs[33].values()))
         # quest descrita pelo EG sem o item: a recompensa do Questie cai
         check("recompensa que o servidor não lista sai", items[104] is None, items[104])
         # crafting pelo nome da receita; a receita tem a própria origem
