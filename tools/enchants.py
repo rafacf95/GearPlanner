@@ -28,7 +28,7 @@ import urllib.request
 from collections import defaultdict
 
 TABLES = ["SpellEffect", "SpellEquippedItems", "SpellName", "SpellItemEnchantment", "SkillLineAbility",
-          "ItemEffect", "ItemXItemEffect"]
+          "ItemEffect", "ItemXItemEffect", "Item"]
 URL = "https://wago.tools/db2/%s/csv?build=%s%s"
 USER_AGENT = "GearPlanner-extractor"
 
